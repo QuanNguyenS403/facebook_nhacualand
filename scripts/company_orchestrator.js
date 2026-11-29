@@ -19,7 +19,7 @@ const fbApi = require('../lib/facebook-api');
 const contentPlanner = require('../lib/content-planner');
 const { generatePost, generateVideoScript } = require('../services/ai_pipeline');
 const { evaluateOmnichannelCaptions } = require('../lib/governance');
-const { openDb } = require('../lib/db');
+const { openDb, closeAllDbs } = require('../lib/db');
 const researchAgent = require('../services/research_agent');
 const agentCouncil = require('../services/agent_council');
 const imageEngine = require('../services/image_engine');
@@ -281,14 +281,21 @@ async function main() {
     }
   } finally {
     lock.release();
+    closeAllDbs();
   }
 }
 
 if (require.main === module) {
-  main().catch(err => {
-    console.error('❌ Lỗi Master Orchestrator:', err.message);
-    process.exit(1);
-  });
+  main()
+    .then(() => {
+      closeAllDbs();
+      process.exit(process.exitCode || 0);
+    })
+    .catch(err => {
+      console.error('❌ Lỗi Master Orchestrator:', err.message);
+      closeAllDbs();
+      process.exit(1);
+    });
 }
 
 module.exports = {

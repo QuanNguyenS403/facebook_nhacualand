@@ -36,6 +36,7 @@ class InstagramPlaywrightPublisher {
    */
   async verifyLoggedInHandle(page) {
     const expected = (process.env.BRAND_INSTAGRAM || 'nhacualand').toLowerCase().replace(/^@/, '');
+    await page.locator('nav a[href], a[href]').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
     const profileHrefs = await page.locator('a[href]').evaluateAll(els =>
       els.map(e => ({
         href: e.getAttribute('href'),
