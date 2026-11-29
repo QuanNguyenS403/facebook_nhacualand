@@ -154,10 +154,32 @@ QUY TẮC BẮT BUỘC TUYỆT ĐỐI (STRICT EDITORIAL MANDATES):
 /**
  * Tạo gói bài đăng đa kênh hoàn chỉnh (Facebook Fanpage + Instagram + Threads + Image/Video Prompts)
  */
-async function generatePost({ topic, pillar = 'Nỗi Lòng Người Đi Thuê & Đời Sống Thực Tế', format = 'OMNICHANNEL_POST' }) {
+async function generatePost({
+  topic,
+  pillar = 'Nỗi Lòng Người Đi Thuê & Đời Sống Thực Tế',
+  format = 'OMNICHANNEL_POST',
+  channelBrief = null,
+  renterQuestion = null,
+  patternRef = null,
+  patternMechanic = null,
+  allowedClaims = [],
+  evidenceRefs = [],
+  skillContext = null
+}) {
+  const briefGuidance = [
+    renterQuestion ? `- Câu hỏi trọng tâm của người thuê: "${renterQuestion}"` : null,
+    patternMechanic ? `- Cơ chế triển khai (${patternRef || 'pattern'}): ${patternMechanic}` : null,
+    channelBrief && channelBrief.facebook ? `- Góc Facebook: ${channelBrief.facebook}` : null,
+    channelBrief && channelBrief.instagram ? `- Góc Instagram: ${channelBrief.instagram}` : null,
+    channelBrief && channelBrief.threads ? `- Góc Threads: ${channelBrief.threads}` : null,
+    Array.isArray(allowedClaims) && allowedClaims.length > 0 ? `- Dữ kiện được phép dùng: ${allowedClaims.join('; ')}` : '- Không tự nhận đã ở hay đi xem một căn cụ thể nếu không có dữ kiện xác minh.',
+    skillContext && skillContext.skillVersion ? `- Chuẩn kỹ năng: ${skillContext.skillVersion}` : null
+  ].filter(Boolean).join('\n');
+
   const prompt = `Hãy viết một caption cực kỳ NGẮN GỌN, BÌNH DÂN (2 đến 4 câu ngắn, tối đa 50 từ) về tâm tư đời thường của người đi thuê phòng trọ:
 Chủ đề: "${topic}"
 Góc nhìn: "${pillar}"
+${briefGuidance ? `\nĐỊNH HƯỚNG BIÊN TẬP THEO KÊNH:\n${briefGuidance}` : ''}
 
 YÊU CẦU BẮT BUỘC CHO CAPTION:
 - Dài đúng 2 - 4 câu ngắn, súc tích, đọc trong 5 giây là hiểu ngay.
@@ -175,14 +197,28 @@ Yêu cầu xuất ra đúng JSON hợp lệ:
   "title": "Tiêu đề ngắn 1 câu",
   "hook": "Câu mở đầu 1 dòng ngắn",
   "body": "Đoạn văn ngắn đúng 2-3 câu bình dân",
-  "facebook_caption": "Caption Facebook ngắn gọn 2-4 câu từ ngữ bình dân",
-  "instagram_caption": "Caption Instagram ngắn gọn đúng 2-3 câu bình dân",
-  "threads_caption": "Caption Threads ngắn gọn đúng 2-3 câu bình dân",
+  "facebook_caption": "Caption Facebook ngắn gọn 2-4 câu bình dân, mỗi câu kết thúc bằng dấu chấm",
+  "instagram_caption": "Caption Instagram ngắn gọn BẮT BUỘC 2-3 câu tách biệt bằng dấu chấm (không viết 1 câu)",
+  "threads_caption": "Caption Threads ngắn gọn BẮT BUỘC 2-3 câu tách biệt bằng dấu chấm (không viết 1 câu)",
   "call_to_action": "",
   "hashtags": ["#phongtro", "#chothuephong"],
   "visual_prompt": "Unique English architectural interior prompt describing this specific rental space, natural lighting, clean composition, no text, no watermark",
   "video_prompt": "Continuous smooth gimbal room tour video prompt, warm daylight, peaceful mood, no text, no watermark"
 }`;
+
+function applyOfflinePatternCaptions(target, patternRef) {
+  if (!target || !patternRef) return target;
+  if (String(patternRef).startsWith('P02')) {
+    target.facebook_caption = 'Tiền phòng ghi một dòng mà cuối tháng có khi phải cộng thêm mấy khoản. Lúc đi xem nên hỏi rõ khoản nào tính theo người, khoản nào tính theo cả phòng.';
+    target.instagram_caption = 'Chia tờ giấy làm ba ô cho tiền tính theo phòng, theo người và theo số dùng. Đến cuối buổi xem sẽ dễ thấy ô nào còn bỏ trống.';
+    target.threads_caption = 'Ở ghép hai người, bạn thường hỏi khoản nào trước khi tính tiền mỗi tháng. Có những khoản nhìn qua cứ tưởng cả phòng chỉ đóng một lần.';
+  } else if (String(patternRef).startsWith('P01')) {
+    target.facebook_caption = 'Lúc đi xem buổi tối, góc kê bàn trông sáng vì đèn đang bật. Muốn biết ban ngày ngồi làm có đủ sáng không, thử xin một đoạn quay đúng góc đó lúc tắt đèn vào ban ngày.';
+    target.instagram_caption = 'Cùng một góc bàn, thử nhìn lúc bật đèn rồi lúc tắt đèn. Nhớ để ý cả bức tường bên ngoài cửa sổ nữa nhé.';
+    target.threads_caption = 'Nếu chỉ rảnh đi xem phòng sau giờ làm, bạn kiểm tra ánh sáng ban ngày bằng cách nào. Mình thấy đây là phần dễ bỏ sót nhất.';
+  }
+  return target;
+}
 
   const raw = await callGemini(prompt, SYSTEM_PERSONA);
   const cleanJson = (raw || '').replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -199,8 +235,10 @@ Yêu cầu xuất ra đúng JSON hợp lệ:
       hook: parsed.hook
     });
 
-    return {
+    const result = {
       ...parsed,
+      pattern_ref: patternRef || null,
+      evidence_refs: evidenceRefs || [],
       facebook_caption: parsed.facebook_caption || `${parsed.hook || ''}\n\n${parsed.body || ''}`.trim(),
       instagram_caption: parsed.instagram_caption || `${parsed.hook || ''}\n\n${parsed.body || ''}`.trim(),
       threads_caption: parsed.threads_caption || parsed.facebook_caption || `${parsed.hook || ''}\n\n${parsed.body || ''}`.trim(),
@@ -209,8 +247,15 @@ Yêu cầu xuất ra đúng JSON hợp lệ:
       space_archetype_name: archPrompt.archetypeName,
       video_prompt: parsed.video_prompt && !promptArchitect.isLegacyPlaceholder(parsed.video_prompt) ? parsed.video_prompt : veoPrompt
     };
+    if (process.env.OFFLINE_MODE === 'true' || !process.env.GEMINI_API_KEY) {
+      applyOfflinePatternCaptions(result, patternRef);
+    }
+    return result;
   } catch (e) {
     const fallback = JSON.parse(generateLocalFallback(topic));
+    applyOfflinePatternCaptions(fallback, patternRef);
+    fallback.pattern_ref = patternRef || null;
+    fallback.evidence_refs = evidenceRefs || [];
     return fallback;
   }
 }
@@ -218,10 +263,28 @@ Yêu cầu xuất ra đúng JSON hợp lệ:
 /**
  * Tạo kịch bản ShortVideo Room Tour (9:16) cho Facebook Reels, Instagram Reels & Threads
  */
-async function generateVideoScript({ concept, durationSeconds = 20 }) {
+async function generateVideoScript({
+  concept,
+  durationSeconds = 20,
+  channelBrief = null,
+  renterQuestion = null,
+  patternRef = null,
+  patternMechanic = null,
+  evidenceRefs = [],
+  requiredAsset = null,
+  skillContext = null
+}) {
+  const extraGuide = [
+    renterQuestion ? `Câu hỏi người thuê: ${renterQuestion}` : null,
+    patternMechanic ? `Cơ chế hình ảnh (${patternRef || 'pattern'}): ${patternMechanic}` : null,
+    requiredAsset ? `Tư liệu yêu cầu: ${requiredAsset}` : null,
+    channelBrief && channelBrief.instagram ? `Trọng tâm IG Reel: ${channelBrief.instagram}` : null,
+    skillContext && skillContext.skillVersion ? `Kỹ năng: ${skillContext.skillVersion}` : null
+  ].filter(Boolean).join('\n');
+
   const prompt = `Hãy tạo kịch bản chi tiết cho video ngắn Room Tour thời lượng ${durationSeconds} giây định dạng Reels 9:16 (Facebook Reels, Instagram Reels, Threads).
 Ý tưởng: "${concept}"
-QUY TẮC CỐT LÕI: Tuyệt đối hạn chế tối đa việc thêm chữ và ký hiệu vào video tránh che khuất không gian căn phòng và gây rối mắt người xem. Không nhắc tên thương hiệu, không giá cả, không CTA quảng cáo. Ưu tiên khung hình sạch sẽ, chuyển động máy quay và âm thanh lofi/acoustic.
+${extraGuide ? `${extraGuide}\n` : ''}QUY TẮC CỐT LÕI: Tuyệt đối hạn chế tối đa việc thêm chữ và ký hiệu vào video tránh che khuất không gian căn phòng và gây rối mắt người xem. Không nhắc tên thương hiệu, không giá cả, không CTA quảng cáo. Ưu tiên khung hình sạch sẽ, chuyển động máy quay và âm thanh lofi/acoustic.
 
 Yêu cầu xuất ra JSON hợp lệ:
 {
@@ -241,6 +304,20 @@ Yêu cầu xuất ra JSON hợp lệ:
   "veo_prompt": "Detailed English continuous gimbal room tour prompt for Google Veo / Omni Flash 9:16 vertical video, photorealistic, clean composition, no text, no watermark, no overlays",
   "call_to_action": ""
 }`;
+
+function applyOfflinePatternCaptions(target, patternRef) {
+  if (!target || !patternRef) return target;
+  if (String(patternRef).startsWith('P02')) {
+    target.facebook_caption = 'Tiền phòng ghi một dòng mà cuối tháng có khi phải cộng thêm mấy khoản. Lúc đi xem nên hỏi rõ khoản nào tính theo người, khoản nào tính theo cả phòng.';
+    target.instagram_caption = 'Chia tờ giấy làm ba ô cho tiền tính theo phòng, theo người và theo số dùng. Đến cuối buổi xem sẽ dễ thấy ô nào còn bỏ trống.';
+    target.threads_caption = 'Ở ghép hai người, bạn thường hỏi khoản nào trước khi tính tiền mỗi tháng. Có những khoản nhìn qua cứ tưởng cả phòng chỉ đóng một lần.';
+  } else if (String(patternRef).startsWith('P01')) {
+    target.facebook_caption = 'Lúc đi xem buổi tối, góc kê bàn trông sáng vì đèn đang bật. Muốn biết ban ngày ngồi làm có đủ sáng không, thử xin một đoạn quay đúng góc đó lúc tắt đèn vào ban ngày.';
+    target.instagram_caption = 'Cùng một góc bàn, thử nhìn lúc bật đèn rồi lúc tắt đèn. Nhớ để ý cả bức tường bên ngoài cửa sổ nữa nhé.';
+    target.threads_caption = 'Nếu chỉ rảnh đi xem phòng sau giờ làm, bạn kiểm tra ánh sáng ban ngày bằng cách nào. Mình thấy đây là phần dễ bỏ sót nhất.';
+  }
+  return target;
+}
 
   const raw = await callGemini(prompt, SYSTEM_PERSONA);
   const cleanJson = (raw || '').replace(/```json/gi, '').replace(/```/g, '').trim();

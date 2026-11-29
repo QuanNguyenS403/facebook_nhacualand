@@ -15,6 +15,21 @@ const path = require('path');
 const crypto = require('crypto');
 const { getLocalDateString, evaluateContent } = require('../lib/governance');
 const { openDb } = require('../lib/db');
+const { SKILL_VERSION, getSkillPromptContext } = require('../lib/social-editor-skill');
+const { queryKnowledge } = require('../lib/knowledge-seed');
+
+function normalizeTopicText(text) {
+  return String(text || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildResearchCacheKey({ todayIct, topic, pillar, skillVersion = SKILL_VERSION, sourceVersion = 'v1' }) {
+  const raw = `${todayIct}|${normalizeTopicText(topic)}|${normalizeTopicText(pillar)}|${skillVersion}|${sourceVersion}`;
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
 
 function getKnowledgeDir() {
   const dataDir = process.env.DATA_DIR
@@ -82,7 +97,7 @@ function buildSeedKnowledge(topic, pillar) {
   };
 }
 
-function findCachedBriefForToday(knowledgeDir, todayIct) {
+function findCachedBriefForToday(knowledgeDir, todayIct, cacheKey = null) {
   if (!fs.existsSync(knowledgeDir)) return null;
   const files = fs.readdirSync(knowledgeDir)
     .filter(f => f.startsWith(`research_${todayIct}`) && f.endsWith('.json'))
@@ -94,6 +109,7 @@ function findCachedBriefForToday(knowledgeDir, todayIct) {
       const fullPath = path.join(knowledgeDir, file);
       const data = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
       if (data && Array.isArray(data.insights) && data.insights.length > 0) {
+        if (cacheKey && data.cacheKey !== cacheKey) continue;
         return { data, filePath: fullPath };
       }
     } catch (_) {}
@@ -140,11 +156,18 @@ async function conductResearch({
 } = {}) {
   const knowledgeDir = getKnowledgeDir();
   const todayIct = getLocalDateString();
+  const skillContext = getSkillPromptContext('research');
+  const cacheKey = buildResearchCacheKey({
+    todayIct,
+    topic,
+    pillar,
+    skillVersion: skillContext.skillVersion
+  });
   const seed = buildSeedKnowledge(topic, pillar);
 
-  // 1. Kiểm tra tri thức cache trong ngày nếu không offline & không forceRefresh
+  // 1. Kiểm tra tri thức cache theo ngày VN + chủ đề chuẩn hóa + trụ cột + phiên bản skill (P0.1)
   if (!offline && !forceRefresh) {
-    const cached = findCachedBriefForToday(knowledgeDir, todayIct);
+    const cached = findCachedBriefForToday(knowledgeDir, todayIct, cacheKey);
     if (cached) {
       return {
         ...cached.data,
@@ -153,6 +176,15 @@ async function conductResearch({
       };
     }
   }
+
+  let matchedPatterns = [];
+  try {
+    matchedPatterns = queryKnowledge({ renterQuestion: topic, limit: 3 });
+  } catch (_) {}
+  const topPattern = matchedPatterns[0] || null;
+  const evidenceRefs = topPattern && Array.isArray(topPattern.evidence)
+    ? topPattern.evidence.map(e => e.observation_id)
+    : [];
 
   let sourceMode = 'offline_seed';
   let domainFacts = [...seed.domainFacts];
@@ -183,12 +215,25 @@ async function conductResearch({
 
   const brief = {
     briefId,
+    cacheKey,
+    skillVersion: skillContext.skillVersion,
     fetchedAt,
     date: todayIct,
     topic,
     pillar,
     sourceMode,
     dryRun: Boolean(dryRun),
+    patternRef: topPattern ? `${topPattern.pattern_id}@${topPattern.version}` : null,
+    patternMechanic: topPattern ? topPattern.mechanic : null,
+    renterQuestion: topPattern ? topPattern.renter_question : topic,
+    evidenceRefs,
+    matchedPatterns: matchedPatterns.map(p => ({
+      patternId: p.pattern_id,
+      version: p.version,
+      renterQuestion: p.renter_question,
+      mechanic: p.mechanic,
+      status: p.status
+    })),
     insights: assertRule5SafeList(seed.insights),
     painPoints: assertRule5SafeList(seed.painPoints),
     renterTips: assertRule5SafeList(seed.renterTips),
@@ -202,9 +247,9 @@ async function conductResearch({
   try {
     const db = openDb();
     db.prepare(`
-      INSERT OR REPLACE INTO briefs (brief_id, topic, pillar, source_mode, source_refs_json, brief_json, file_path, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(briefId, topic, pillar, sourceMode, JSON.stringify(sources), JSON.stringify(brief), filePath, fetchedAt);
+      INSERT OR REPLACE INTO briefs (brief_id, topic, pillar, source_mode, source_refs_json, brief_json, file_path, skill_version, cache_key, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(briefId, topic, pillar, sourceMode, JSON.stringify(sources), JSON.stringify(brief), filePath, skillContext.skillVersion, cacheKey, fetchedAt);
   } catch (_) {}
 
   return brief;
@@ -212,5 +257,7 @@ async function conductResearch({
 
 module.exports = {
   conductResearch,
-  getKnowledgeDir
+  getKnowledgeDir,
+  buildResearchCacheKey,
+  findCachedBriefForToday
 };
