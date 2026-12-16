@@ -12,24 +12,27 @@ const brand = require('../config/brand.json');
 const promptArchitect = require('./prompt_architect');
 
 function getCandidateModels() {
-  const primary = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const fast = process.env.GEMINI_FAST_MODEL || 'gemini-3.5-flash-lite';
+  const primary = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const fast = process.env.GEMINI_FAST_MODEL || 'gemini-3.1-flash-lite';
   return Array.from(new Set([primary, fast]));
 }
 
 async function callGemini(prompt, systemInstruction = '') {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || process.env.OFFLINE_MODE === 'true') {
-    if (!apiKey) {
-      console.warn('⚠️ Chưa cấu hình GEMINI_API_KEY trong .env. Kích hoạt bộ sinh nội dung chuẩn thương hiệu Nhà Của Land...');
+    if (process.env.OFFLINE_MODE === 'true') {
+      return generateLocalFallback(prompt);
     }
-    return generateLocalFallback(prompt);
+    throw new Error('Chưa cấu hình GEMINI_API_KEY và không ở chế độ OFFLINE_MODE=true — bỏ slot, không dùng caption dự phòng cố định.');
   }
 
   const client = new GoogleGenAI({ apiKey });
+  const rawTimeout = parseInt(process.env.GEMINI_TEXT_TIMEOUT_MS || '20000', 10);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 1000 ? rawTimeout : 20000;
   let lastError = null;
 
   for (const model of getCandidateModels()) {
+    let timeoutId = null;
     try {
       const params = {
         model,
@@ -45,7 +48,12 @@ async function callGemini(prompt, systemInstruction = '') {
 
       const interaction = await Promise.race([
         client.interactions.create(params),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini Interactions timeout (20s)')), 20000))
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error(`Gemini Interactions timeout (${Math.round(timeoutMs / 1000)}s)`)),
+            timeoutMs
+          );
+        })
       ]);
 
       if (interaction && interaction.output_text) {
@@ -53,11 +61,20 @@ async function callGemini(prompt, systemInstruction = '') {
       }
     } catch (err) {
       lastError = err;
+      // Nếu đã timeout thì fallback tức thì sang Template Nhà Của Land, không chờ thêm model thứ 2
+      if (/timeout|timed out/i.test(String(err && err.message))) {
+        break;
+      }
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
   }
 
-  console.warn(`⚠️ Google Gemini Interactions API tạm bận (${lastError?.message}). Kích hoạt Template Generator Nhà Của Land...`);
-  return generateLocalFallback(prompt);
+  if (process.env.OFFLINE_MODE === 'true') {
+    console.warn(`⚠️ Google Gemini Interactions API tạm bận (${lastError?.message}). OFFLINE_MODE=true -> dùng mẫu cục bộ.`);
+    return generateLocalFallback(prompt);
+  }
+  throw new Error(`Gemini Interactions API lỗi (${lastError?.message || 'unknown'}) — bỏ slot, không dùng caption dự phòng cố định.`);
 }
 
 function generateLocalFallback(prompt = '') {
@@ -66,61 +83,58 @@ function generateLocalFallback(prompt = '') {
   const veoPrompt = promptArchitect.buildVeoVideoPrompt({ topic: prompt });
 
   if (isVideo) {
+    const timeline = [
+      {
+        start_sec: 0,
+        end_sec: 3,
+        visual_action: `Wide vertical 9:16 doorway reveal into ${archPrompt.archetypeName}, curtains open showing natural daylight streaming across the clean floor`,
+        customer_check_point: 'Kiểm tra ánh sáng tự nhiên và độ thoáng ngay từ cửa bước vào',
+        voiceover: 'Bước vào xem phòng ban ngày, cứ thử tắt đèn để nhìn xem cửa sổ đón nắng tới đâu.',
+        onscreen_text: ''
+      },
+      {
+        start_sec: 3,
+        end_sec: 6,
+        visual_action: 'Smooth gimbal glide across the spotless work desk, tidy wardrobe storage and dry-wet separated living layout',
+        customer_check_point: 'Quan sát bố cục bàn làm việc, tủ đồ và khoảng đi lại thực tế',
+        voiceover: 'Góc bàn làm việc và tủ quần áo xếp gọn giúp căn phòng nhỏ vẫn dư chỗ thở sau giờ đi làm.',
+        onscreen_text: ''
+      },
+      {
+        start_sec: 6,
+        end_sec: 9,
+        visual_action: 'Slow calming pan over neatly made bed with fresh neutral linen beside the bright window looking out at greenery',
+        customer_check_point: 'Kiểm tra góc ngủ yên tĩnh, thoáng khí và sạch sẽ',
+        voiceover: 'Phòng gọn gàng, sạch sẽ và yên tĩnh thì tối về ngủ một giấc mới thật sự nhẹ người.',
+        onscreen_text: ''
+      }
+    ];
     return JSON.stringify({
-      title: 'Khoảnh Khắc Bước Vào Căn Phòng Mới',
-      total_seconds: 20,
-      hook_3s: 'Cảm giác sau một ngày dài kiệt sức, mở cửa ra là không gian thoáng đãng và làn gió mát...',
-      timeline: [
-        {
-          start_sec: 0,
-          end_sec: 5,
-          visual_action: 'Góc quay gimbal mượt mà bước vào căn phòng ngập tràn ánh sáng tự nhiên',
-          voiceover: 'Điều người đi thuê mong nhất đôi khi chỉ là một căn phòng có chiếc cửa sổ thật sáng, để mỗi sáng thức dậy thấy nhẹ nhõm hơn.',
-          onscreen_text: ''
-        },
-        {
-          start_sec: 6,
-          end_sec: 11,
-          visual_action: 'Cận cảnh góc nhỏ sạch sẽ tinh tươm, ánh nắng rọi mộc mạc',
-          voiceover: 'Có một góc nhỏ gọn gàng để tự tay nấu ăn hay pha tách trà sau giờ làm việc vất vả.',
-          onscreen_text: ''
-        },
-        {
-          start_sec: 12,
-          end_sec: 16,
-          visual_action: 'Cận cảnh chiếc giường nệm êm ái thơm tho và khung cửa nhìn ra khoảng trời xanh',
-          voiceover: 'Đêm về được ngả lưng ngủ một giấc thật sâu, không phải bận tâm tiếng ồn hay cảm giác ngột ngạt bí bách.',
-          onscreen_text: ''
-        },
-        {
-          start_sec: 17,
-          end_sec: 20,
-          visual_action: 'Góc máy lùi dần ra ngoài, khép lại khung cảnh thanh bình',
-          voiceover: 'Tìm một chốn dung thân ấm cúng ở thành phố, để mỗi ngày trôi qua đều là cảm giác được an lòng.',
-          onscreen_text: ''
-        }
-      ],
-      soundtrack_style: 'Acoustic / Lo-fi êm dịu, mộc mạc, bình yên',
-      veo_prompt: veoPrompt,
+      title: `Kiểm Phòng Thực Tế: ${archPrompt.archetypeName}`,
+      total_seconds: 9,
+      hook_3s: 'Mở cửa phòng lúc ban ngày tắt hết đèn để xem độ sáng thực tế...',
+      timeline,
+      soundtrack_style: 'Acoustic / Lo-fi ấm áp, nhẹ nhàng, không lời',
+      veo_prompt: promptArchitect.buildVeoVideoPrompt({ topic: prompt, scenes: timeline, aspectRatio: '9:16' }),
       space_archetype_id: archPrompt.archetypeId,
       space_archetype_name: archPrompt.archetypeName,
       call_to_action: ''
     });
   }
 
-  const fbBody = `Tan làm mệt nhoài lại phải dắt xe đi tìm phòng trọ, ngõ ngách vừa tối vừa xa.\nChỉ mong tìm được cái phòng sáng sủa, sạch sẽ, tối về ngủ một giấc cho đã đời ngày mai còn đi cày tiếp.`;
-  const igCaption = `Đi thuê phòng chỉ mong có cái cửa sổ thoáng mát với chiếc giường êm. Tối về ngả lưng là thấy nhẹ cả người.`;
-  const threadsCaption = `Đi thuê phòng sợ nhất là lúc vào ở tiền điện nước, tiền rác, tiền xe cộng lại đắt hơn cả tiền phòng. Cứ rõ ràng từng đồng từ đầu cho người ta nhờ.`;
+  const fbBody = `Đi xem phòng ban ngày nhớ tắt thử đèn để xem cửa sổ có đủ sáng tự nhiên không. Phòng gọn gàng, thoáng khí và rõ ràng tiền điện nước từ đầu giúp tối đi làm về ngủ ngon hơn hẳn.`;
+  const igCaption = `Thử nhìn kỹ góc cửa sổ và cách xếp tủ đồ trong phòng lúc ban ngày. Một không gian sạch sẽ, đủ nắng giúp ở lâu thấy dễ chịu hơn nhiều.`;
+  const threadsCaption = `Lúc đi xem phòng trọ, bạn thường kiểm tra góc nào đầu tiên trước khi quyết định? Mình hay xem ánh sáng ban ngày với đường thoát nước nhà tắm trước.`;
 
   return JSON.stringify({
-    title: 'Nỗi Lòng Người Đi Thuê Phòng',
-    hook: 'Tan làm mệt nhoài lại phải dắt xe đi tìm phòng trọ...',
+    title: `Kinh Nghiệm Xem ${archPrompt.archetypeName}`,
+    hook: 'Đi xem phòng ban ngày nhớ tắt thử đèn để kiểm tra ánh sáng...',
     body: fbBody,
     facebook_caption: fbBody,
     instagram_caption: igCaption,
     threads_caption: threadsCaption,
     call_to_action: '',
-    hashtags: ['#phongtro', '#chothuephong', '#phongstudio'],
+    hashtags: ['#phongtro', '#chothuephong'],
     visual_prompt: archPrompt.prompt,
     space_archetype_id: archPrompt.archetypeId,
     space_archetype_name: archPrompt.archetypeName,
@@ -187,10 +201,11 @@ YÊU CẦU BẮT BUỘC CHO CAPTION:
 - Tuyệt đối KHÔNG quảng cáo, KHÔNG khẳng định tâng bốc.
 - Tuyệt đối KHÔNG nhắc tên riêng (KHÔNG viết nhacualand, Nhà Cửa Land, nhacualand.com...).
 
-YÊU CẦU ĐẶC BIỆT CHO VISUAL PROMPT (HÌNH ẢNH):
-- "visual_prompt" PHẢI là một câu mô tả tiếng Anh chi tiết, sống động và ĐỘC NHẤT cho bối cảnh phòng cho thuê thực tế tại Việt Nam liên quan trực tiếp đến chủ đề "${topic}".
-- Chọn 1 trong các không gian: Căn hộ Duplex gác lửng thông minh, ban công kính hoàng hôn, căn 1PN có sofa nhỏ, góc bếp nhỏ xinh sạch sẽ, phòng ngủ Japandi tối giản, góc làm việc đón nắng sớm bên cửa sổ, hoặc nhà tắm khép kín vách kính hiện đại.
-- KHÔNG dùng lại các câu mẫu chung chung. Chỉ định rõ góc máy, ánh sáng và chi tiết nội thất thực tế.
+YÊU CẦU ĐẶC BIỆT CHO VISUAL PROMPT (HÌNH ẢNH & VIDEO HƯỚNG KHÁCH HÀNG):
+- "visual_prompt" và "video_prompt" PHẢI mô tả bằng tiếng Anh một căn phòng cho thuê thực tế tại Việt Nam SẠCH SẼ, GỌN GÀNG, SÁNG SỦA, ĐÓN NẮNG TỰ NHIÊN và phù hợp ngân sách người đi làm/sinh viên, bám sát chủ đề "${topic}".
+- TUYỆT ĐỐI CẤM mô tả tường ẩm mốc, bong tróc, bẩn thỉu, giường bừa bộn hay phòng tối tăm xuống cấp trong visual_prompt/video_prompt (dù caption có nhắc nỗi đau đi xem phòng). Hình ảnh phải cho khách thấy tiêu chuẩn một căn phòng sạch thoáng nên tìm.
+- Chọn 1 không gian cụ thể: Duplex gác lửng, ban công kính đón nắng, căn 1PN có sofa gọn, góc bếp sạch sẽ, phòng ngủ tối giản sáng thoáng, góc bàn làm việc bên cửa sổ, góc tủ quần áo ngăn nắp, hoặc phòng tắm vách kính khô ráo.
+- Chỉ định rõ góc máy, ánh sáng tự nhiên và chi tiết nội thất thực tế, không chữ, không watermark.
 
 Yêu cầu xuất ra đúng JSON hợp lệ:
 {
@@ -252,11 +267,14 @@ function applyOfflinePatternCaptions(target, patternRef) {
     }
     return result;
   } catch (e) {
-    const fallback = JSON.parse(generateLocalFallback(topic));
-    applyOfflinePatternCaptions(fallback, patternRef);
-    fallback.pattern_ref = patternRef || null;
-    fallback.evidence_refs = evidenceRefs || [];
-    return fallback;
+    if (process.env.OFFLINE_MODE === 'true') {
+      const fallback = JSON.parse(generateLocalFallback(topic));
+      applyOfflinePatternCaptions(fallback, patternRef);
+      fallback.pattern_ref = patternRef || null;
+      fallback.evidence_refs = evidenceRefs || [];
+      return fallback;
+    }
+    throw e;
   }
 }
 
@@ -282,26 +300,46 @@ async function generateVideoScript({
     skillContext && skillContext.skillVersion ? `Kỹ năng: ${skillContext.skillVersion}` : null
   ].filter(Boolean).join('\n');
 
-  const prompt = `Hãy tạo kịch bản chi tiết cho video ngắn Room Tour thời lượng ${durationSeconds} giây định dạng Reels 9:16 (Facebook Reels, Instagram Reels, Threads).
+  const prompt = `Hãy tạo kịch bản chi tiết cho video ngắn Room Tour hướng khách thuê thời lượng 8-12 giây định dạng Reels 9:16 (Facebook Reels, Instagram Reels, Threads).
 Ý tưởng: "${concept}"
-${extraGuide ? `${extraGuide}\n` : ''}QUY TẮC CỐT LÕI: Tuyệt đối hạn chế tối đa việc thêm chữ và ký hiệu vào video tránh che khuất không gian căn phòng và gây rối mắt người xem. Không nhắc tên thương hiệu, không giá cả, không CTA quảng cáo. Ưu tiên khung hình sạch sẽ, chuyển động máy quay và âm thanh lofi/acoustic.
+${extraGuide ? `${extraGuide}\n` : ''}QUY TẮC CỐT LÕI:
+- Video phải giúp người đi thuê nhìn rõ chi tiết thực tế đáng kiểm tra (ánh sáng tự nhiên qua cửa sổ, bố cục tủ đồ/bàn làm việc, khu bếp hoặc nhà vệ sinh khô ráo, góc nghỉ ngơi sạch thoáng).
+- Bối cảnh trong "visual_action" và "veo_prompt" BẮT BUỘC là căn phòng cho thuê thực tế tại Việt Nam SẠCH SẼ, NGĂN NẮP, SÁNG THOÁNG (TUYỆT ĐỐI KHÔNG mô tả phòng bẩn, ẩm mốc, bừa bộn).
+- Không chèn chữ rối mắt, không nhắc tên thương hiệu, không giá cả, không CTA quảng cáo.
 
-Yêu cầu xuất ra JSON hợp lệ:
+Yêu cầu xuất ra JSON hợp lệ với đúng 3 nhịp cảnh (0-3s, 3-6s, 6-9s):
 {
-  "title": "Tiêu đề video Room Tour",
-  "total_seconds": ${durationSeconds},
-  "hook_3s": "Khung hình hoặc góc máy ấn tượng trong 3s đầu",
+  "title": "Tiêu đề ngắn 1 câu",
+  "total_seconds": 9,
+  "hook_3s": "Khung hình mở cửa đón ánh sáng ấn tượng trong 3s đầu",
   "timeline": [
     {
       "start_sec": 0,
-      "end_sec": 4,
-      "visual_action": "Mô tả chuyển động máy quay trong phòng",
-      "voiceover": "Lời thuyết minh ngắn gọn",
+      "end_sec": 3,
+      "visual_action": "English camera direction for beat 1: doorway reveal into bright clean room",
+      "customer_check_point": "Chi tiết người thuê cần nhìn ở cảnh 1",
+      "voiceover": "Lời dẫn ngắn gọn bình dân",
+      "onscreen_text": ""
+    },
+    {
+      "start_sec": 3,
+      "end_sec": 6,
+      "visual_action": "English camera direction for beat 2: smooth pan across functional living/desk/wardrobe/kitchen area",
+      "customer_check_point": "Chi tiết người thuê cần nhìn ở cảnh 2",
+      "voiceover": "Lời dẫn ngắn gọn bình dân",
+      "onscreen_text": ""
+    },
+    {
+      "start_sec": 6,
+      "end_sec": 9,
+      "visual_action": "English camera direction for beat 3: calming sunlit window and tidy bed perspective",
+      "customer_check_point": "Chi tiết người thuê cần nhìn ở cảnh 3",
+      "voiceover": "Lời dẫn ngắn gọn bình dân",
       "onscreen_text": ""
     }
   ],
   "soundtrack_style": "Nhạc nền lo-fi / acoustic ấm áp không lời",
-  "veo_prompt": "Detailed English continuous gimbal room tour prompt for Google Veo / Omni Flash 9:16 vertical video, photorealistic, clean composition, no text, no watermark, no overlays",
+  "veo_prompt": "Detailed English continuous 9:16 vertical handheld gimbal room tour prompt through a clean bright realistic Vietnamese rental apartment, natural daylight, tidy furniture, spotless walls, peaceful ambient sound, no text, no watermark, no overlays",
   "call_to_action": ""
 }`;
 
@@ -324,7 +362,10 @@ function applyOfflinePatternCaptions(target, patternRef) {
   try {
     return JSON.parse(cleanJson);
   } catch (e) {
-    return JSON.parse(generateLocalFallback('video ngắn Room Tour ' + concept));
+    if (process.env.OFFLINE_MODE === 'true') {
+      return JSON.parse(generateLocalFallback('video ngắn Room Tour ' + concept));
+    }
+    throw new Error(`Gemini trả về kịch bản video không hợp lệ (${e.message}) — bỏ slot.`);
   }
 }
 

@@ -27,6 +27,13 @@ const ASPECT_DIMENSIONS = {
   '16:9': { width: 1920, height: 1080 }
 };
 
+const FREE_TIER_ZERO_QUOTA_MODELS = new Set([
+  'gemini-omni-1.1-flash',
+  'gemini-nano-banana-2.1',
+  'gemini-3-pro-image'
+]);
+const runtimeZeroQuotaModels = new Set();
+
 function getDataDir() {
   const raw = process.env.DATA_DIR;
   return (typeof raw === 'string' && raw.trim())
@@ -241,14 +248,30 @@ class ImageEngine {
 
     // 1. Động cơ 1: Google Flow Image Studio (chỉ chạy khi không bị chặn bởi dryRun/DRY_RUN/GOOGLE_FLOW_ENABLED)
     if ((mode === 'FLOW_WEB' || mode === 'AUTO') && !flowBlocked) {
+      const rawFlowTimeout = parseInt(process.env.GOOGLE_FLOW_IMAGE_TIMEOUT_MS || '150000', 10);
+      const flowTimeoutMs = Number.isFinite(rawFlowTimeout) && rawFlowTimeout >= 5000 ? rawFlowTimeout : 150000;
+      let flowTimeoutId = null;
+      const flowAbort = new AbortController();
       try {
         console.log('🌐 [Engine 1] Đang tạo ảnh 4K trực tiếp trên Google Flow PRO Studio (flow.google.com)...');
-        const flowResult = await googleFlowAgent.generateImage({
+        const flowPromise = googleFlowAgent.generateImage({
           prompt: architecturalPrompt,
           aspectRatio,
           customName: finalFilename.replace(/\.png$/i, ''),
-          headless: process.env.PLAYWRIGHT_HEADLESS !== 'false'
+          headless: process.env.PLAYWRIGHT_HEADLESS !== 'false',
+          signal: flowAbort.signal,
+          timeoutMs: flowTimeoutMs
         });
+        Promise.resolve(flowPromise).catch(() => {});
+        const flowResult = await Promise.race([
+          flowPromise,
+          new Promise((_, reject) => {
+            flowTimeoutId = setTimeout(() => {
+              flowAbort.abort();
+              reject(new Error(`Google Flow Image Studio timeout (${Math.round(flowTimeoutMs / 1000)}s)`));
+            }, flowTimeoutMs);
+          })
+        ]);
         const flowPath = flowResult && (flowResult.filePath || flowResult.file_path);
         if (flowResult && flowResult.success && flowPath && fs.existsSync(flowPath)) {
           const stats = fs.statSync(flowPath);
@@ -276,18 +299,37 @@ class ImageEngine {
           };
         }
       } catch (err) {
-        console.warn(`   ⚠️ Google Flow Image Studio phản hồi (${err.message}). Chuyển sang Nano Banana API...`);
+        flowAbort.abort();
+        if (typeof googleFlowAgent.closeActiveSessions === 'function') {
+          const closedCount = await Promise.resolve(googleFlowAgent.closeActiveSessions()).catch(() => 0);
+          if (closedCount > 0) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+        console.warn(`   ⚠️ Google Flow Image Studio phản hồi (${err.message}). Chuyển tức thì sang phương án dự phòng...`);
         if (mode === 'FLOW_WEB') throw err;
+      } finally {
+        if (flowTimeoutId) clearTimeout(flowTimeoutId);
       }
     }
 
     // 2. Động cơ 2: Google GenAI Nano Banana 2.1 / Nano Banana Pro qua Interactions API
     const apiKey = process.env.GEMINI_API_KEY;
     if (dryRun !== true && (mode === 'AUTO' || mode === 'API') && apiKey) {
-      const models = [
+      const skipZeroQuota = process.env.GEMINI_SKIP_ZERO_QUOTA_MODELS === 'true';
+      const rawModels = Array.from(new Set([
         process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1',
         process.env.GEMINI_IMAGE_PRO_MODEL || 'gemini-3-pro-image'
-      ];
+      ].filter(Boolean)));
+      // Xếp cuối hoặc bỏ qua các model có quota Free Tier = 0 để không mất thời gian retry 429
+      const models = rawModels
+        .filter(m => !runtimeZeroQuotaModels.has(m) && !(skipZeroQuota && FREE_TIER_ZERO_QUOTA_MODELS.has(m)))
+        .sort((a, b) => Number(FREE_TIER_ZERO_QUOTA_MODELS.has(a)) - Number(FREE_TIER_ZERO_QUOTA_MODELS.has(b)));
+      if (models.length === 0) {
+        console.log('⚡ [Engine 2] Bỏ qua Gemini Image API (các model cấu hình đều có Free Tier quota = 0), chuyển tức thì sang phương án dự phòng.');
+      }
+      const rawImgTimeout = parseInt(process.env.GEMINI_IMAGE_TIMEOUT_MS || '20000', 10);
+      const imgTimeoutMs = Number.isFinite(rawImgTimeout) && rawImgTimeout >= 3000 ? rawImgTimeout : 20000;
 
       for (const model of models) {
         let timeoutId = null;
@@ -305,7 +347,10 @@ class ImageEngine {
               }
             }),
             new Promise((_, reject) => {
-              timeoutId = setTimeout(() => reject(new Error('Image API timeout (45s)')), 45000);
+              timeoutId = setTimeout(
+                () => reject(new Error(`Image API timeout (${Math.round(imgTimeoutMs / 1000)}s)`)),
+                imgTimeoutMs
+              );
             })
           ]);
 
@@ -338,7 +383,15 @@ class ImageEngine {
             console.warn(`   ⚠️ Dữ liệu ảnh từ ${model} không hợp lệ hoặc bị hỏng, chuyển sang phương án dự phòng.`);
           }
         } catch (err) {
-          console.warn(`   ⚠️ Mô hình ${model} phản hồi: ${err.message}`);
+          const msg = String(err && err.message || '');
+          console.warn(`   ⚠️ Mô hình ${model} phản hồi: ${msg}`);
+          if (/429|rate limit|quota|limit:\s*0/i.test(msg)) {
+            runtimeZeroQuotaModels.add(model);
+            break;
+          }
+          if (/timeout|timed out/i.test(msg)) {
+            break;
+          }
         } finally {
           if (timeoutId) clearTimeout(timeoutId);
         }
@@ -355,6 +408,7 @@ class ImageEngine {
     return {
       success: true,
       dryRun: Boolean(dryRun),
+      isSyntheticFallback: true,
       filePath: outputPath,
       file_path: outputPath,
       file_name: finalFilename,
@@ -368,7 +422,7 @@ class ImageEngine {
       aspect_ratio: aspectRatio,
       spaceArchetype: promptObj.archetypeId,
       spaceArchetypeName: promptObj.archetypeName,
-      ready_for_publish: true
+      ready_for_publish: Boolean(dryRun)
     };
   }
 }

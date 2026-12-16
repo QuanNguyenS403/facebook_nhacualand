@@ -18,12 +18,13 @@ const { execFileSync } = require('child_process');
 
 class PlaywrightManager {
   constructor() {
-    this.chromePath = process.env.CHROME_EXECUTABLE_PATH || 'C:\\Users\\ASUS\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe';
-    this.userDataDir = path.resolve(process.env.CHROME_USER_DATA_DIR || 'D:/Facebook/data/browser_profile');
+    const dataRoot = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../data'));
+    this.chromePath = process.env.CHROME_EXECUTABLE_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+    this.userDataDir = path.resolve(process.env.CHROME_USER_DATA_DIR || path.join(dataRoot, 'browser_profile'));
     this.profileDirectory = process.env.CHROME_PROFILE_DIRECTORY || 'Profile 38';
-    this.outputDir = path.resolve('D:/Facebook/data/videos');
-    this.imageDir = path.resolve('D:/Facebook/data/images');
-    this.screenshotDir = path.resolve('D:/Facebook/data/screenshots');
+    this.outputDir = path.join(dataRoot, 'videos');
+    this.imageDir = path.join(dataRoot, 'images');
+    this.screenshotDir = path.join(dataRoot, 'screenshots');
     this.remoteDebuggingPort = parseInt(process.env.CHROME_REMOTE_DEBUGGING_PORT || '9222', 10);
     this.defaultUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     this._batchSession = null;
@@ -116,7 +117,7 @@ class PlaywrightManager {
       '--disable-blink-features=AutomationControlled',
       '--disable-infobars',
       '--ignore-certificate-errors',
-      '--window-size=1920,1080'
+      headless ? '--window-size=1920,1080' : '--start-maximized'
     ];
 
     if (targetProfile) {
@@ -126,7 +127,7 @@ class PlaywrightManager {
     const hasRealChrome = fs.existsSync(this.chromePath);
     const contextOptions = {
       headless,
-      viewport: { width: 1920, height: 1080 },
+      viewport: headless ? { width: 1920, height: 1080 } : null,
       locale: 'vi-VN',
       timezoneId: process.env.TIMEZONE || 'Asia/Ho_Chi_Minh',
       args: launchArgs,
@@ -140,14 +141,55 @@ class PlaywrightManager {
       contextOptions.userAgent = this.defaultUserAgent;
     }
 
-    const context = await chromium.launchPersistentContext(this.userDataDir, contextOptions);
-    return { browser: null, context, isAttached: false, profileDirectory: targetProfile };
+    try {
+      const context = await chromium.launchPersistentContext(this.userDataDir, contextOptions);
+      return { browser: null, context, isAttached: false, profileDirectory: targetProfile };
+    } catch (launchErr) {
+      const msg = String(launchErr && launchErr.message || '');
+      const isProfileLockOrCrash = /Target page, context or browser has been closed|exitCode=21|ProcessSingleton|SingletonLock/i.test(msg);
+      if (!isProfileLockOrCrash) {
+        throw launchErr;
+      }
+      console.warn(`⚠️ [Playwright] Profile [${targetProfile}] đang bị khóa hoặc vừa đóng chưa kịp nhả (${msg.split('\n')[0]}). Đang dọn khóa & thử lại...`);
+      await this._cleanupStaleProfileLock();
+      await new Promise(r => setTimeout(r, 1200));
+      const retryContext = await chromium.launchPersistentContext(this.userDataDir, contextOptions);
+      return { browser: null, context: retryContext, isAttached: false, profileDirectory: targetProfile };
+    }
+  }
+
+  async _cleanupStaleProfileLock() {
+    // Chỉ dọn tiến trình chrome.exe dùng đúng thư mục userDataDir cô lập của D:\Facebook
+    if (process.platform === 'win32') {
+      try {
+        const normalizedDir = path.resolve(this.userDataDir).replace(/\\/g, '/').toLowerCase();
+        const psScript = `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" | Where-Object { $_.CommandLine -and ($_.CommandLine.Replace('\\','/').ToLower() -like '*${normalizedDir}*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+        execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+          stdio: 'ignore',
+          timeout: 5000
+        });
+      } catch {
+        // Ignore process cleanup errors
+      }
+    }
+
+    for (const lockName of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+      const lockFile = path.join(this.userDataDir, lockName);
+      try {
+        if (fs.existsSync(lockFile)) {
+          fs.unlinkSync(lockFile);
+        }
+      } catch {
+        // Ignore file unlink errors
+      }
+    }
   }
 
   async _forceCloseContext({ browser, context, isAttached } = {}) {
     try {
       if (!isAttached && context) {
         await context.close().catch(() => {});
+        await new Promise(r => setTimeout(r, 350));
       } else if (isAttached && browser) {
         await browser.close().catch(() => {});
       }
@@ -165,16 +207,6 @@ class PlaywrightManager {
 
   async newPage(context) {
     const page = await context.newPage();
-
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', {
-        get: () => undefined
-      });
-      Object.defineProperty(navigator, 'languages', {
-        get: () => ['vi-VN', 'vi', 'en-US', 'en']
-      });
-    });
-
     return page;
   }
 

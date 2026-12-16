@@ -17,6 +17,7 @@
     "image:generate": "node scripts/run_image_agent.js",
     "video:veo": "node scripts/run_google_flow_agent.js",
     "video:session": "node scripts/setup_google_flow_session.js",
+    "video:switch": "node scripts/setup_google_flow_session.js --switch",
     "social:session": "node scripts/setup_social_session.js",
     "social:check": "node scripts/check_social_sessions.js",
     "setup:meta": "node scripts/setup_nhacualand_meta.js",
@@ -31,6 +32,7 @@
     "test:unit": "node --test tests/unit/*.test.js",
     "test:e2e": "node --test tests/e2e/*.test.js",
     "test:token": "node scripts/test_token.js",
+    "test:make": "node scripts/test_make_webhook.js",
     "test:playwright": "node scripts/test_playwright.js"
   },
   "keywords": [

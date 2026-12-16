@@ -16,10 +16,10 @@
     },
     {
       "id": "CREATIVE_COPYWRITER",
-      "name": "Phòng Nội Dung Đa Kênh Gemini AI",
+      "name": "Phòng Ý Tưởng & Kịch Bản Hướng Khách Thuê Gemini AI",
       "entrypoint": "services/ai_pipeline.js",
-      "models": ["gemini-3.8-flash", "gemini-4-argon"],
-      "responsibility": "Sáng tạo bài đăng, hook, hashtag và kịch bản Room Tour tối ưu riêng cho Facebook Fanpage, Instagram và Threads."
+      "models": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+      "responsibility": "Sáng tạo kịch bản Room Tour thực tế 3 nhịp kiểm phòng, hook gần gũi và caption đa kênh chuẩn Rule 5 cho khách thuê phòng trên Facebook Fanpage, Instagram và Threads."
     },
     {
       "id": "VISUAL_IMAGE_STUDIO",
@@ -27,16 +27,22 @@
       "entrypoint": "services/image_engine.js",
       "tools": ["flow.google.com", "gemini-nano-banana-2.1", "gemini-3-pro-image"],
       "output_dir": "D:/Facebook/data/images",
-      "responsibility": "Tự động tạo ảnh kiến trúc/nội thất căn hộ 4K (4:5, 1:1, 9:16, 16:9) và ảnh infographic bất động sản."
+      "responsibility": "Tự động tạo ảnh kiến trúc/nội thất căn hộ sạch sẽ, chân thực 4K (3:4, 4:5, 1:1, 9:16) hỗ trợ cả bài ảnh và khung cảnh storyboard video."
     },
     {
       "id": "CINEMATIC_VIDEO_VEO",
-      "name": "Phòng Sản Xuất Video Room Tour (Google Flow / Veo & Hyperframes)",
+      "name": "Phòng Sản Xuất Video Room Tour Trọng Tâm (Google Flow Omni/Veo & Hyperframes)",
       "entrypoint": "services/video-engine.js",
-      "sub_engines": ["services/veo_video_engine.js", "services/google_flow_agent.js", ".agents/skills/*"],
-      "tools": ["flow.google.com", "gemini-omni-1.1-flash", "20-hyperframes-skills"],
+      "sub_engines": ["services/veo_video_engine.js", "services/google_flow_agent.js", "services/hyperframes_ffmpeg.js", ".agents/skills/*"],
+      "tools": ["flow.google.com (Omni 1.2 Flash / Veo 3.1 - Lite)", "gemini-omni-1.2-flash", "20-hyperframes-skills"],
       "output_dir": "D:/Facebook/data/videos",
-      "responsibility": "Tự động sản xuất video Room Tour 9:16 (1080x1920) chân thực cho Facebook Reels, Instagram Reels và Threads."
+      "responsibility": "Đơn vị chủ lực sản xuất video Room Tour 9:16 (1080x1920 / 720x1280) hoàn chỉnh, có chuyển động thực tế và âm thanh -14 LUFS cho Facebook Reels, Instagram Reels và Threads."
+    },
+    {
+      "id": "CUSTOMER_MEDIA_QA_GATE",
+      "name": "Phòng Giám Sát Chất Lượng Video & Hình Ảnh Khách Hàng",
+      "entrypoint": "services/hyperframes_ffmpeg.js",
+      "responsibility": "Chặn tuyệt đối 100% ảnh/video placeholder phẳng, khung hình lỗi hoặc phòng bẩn trước khi xuất bản tới khách hàng."
     },
     {
       "id": "COMPLIANCE_GOVERNANCE",

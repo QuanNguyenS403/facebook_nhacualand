@@ -45,6 +45,27 @@ function validateOutputBasename(name, label = 'customName') {
 class GoogleFlowAgent {
   constructor() {
     this.flowUrl = process.env.GOOGLE_FLOW_URL || 'https://flow.google.com/';
+    this._activeSessions = new Set();
+    this._pendingLaunches = new Set();
+  }
+
+  /**
+   * Đóng mọi phiên Chrome Persistent còn treo (sau timeout/abort) để nhả khóa browser_profile.
+   */
+  async closeActiveSessions() {
+    if (this._pendingLaunches.size > 0) {
+      await Promise.race([
+        Promise.allSettled(Array.from(this._pendingLaunches)),
+        new Promise(resolve => setTimeout(resolve, 5000))
+      ]);
+    }
+    const sessions = Array.from(this._activeSessions);
+    this._activeSessions.clear();
+    for (const s of sessions) {
+      if (s._page) await s._page.close().catch(() => {});
+      await playwrightManager.closeContext(s);
+    }
+    return sessions.length;
   }
 
   get outputDir() {
@@ -120,11 +141,11 @@ class GoogleFlowAgent {
     }
   }
 
-  async openInteractiveSessionLogin() {
+  async openInteractiveSessionLogin({ targetUrl = null } = {}) {
     console.log('🚀 [Playwright] Mở trình duyệt để đồng bộ phiên Google Flow 1 lần duy nhất...');
-    const sessionCtx = await playwrightManager.getContext({ headless: false });
+    const sessionCtx = await playwrightManager.getContext({ headless: false, preferCdp: false });
     const page = await playwrightManager.newPage(sessionCtx.context);
-    await page.goto(this.flowUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(targetUrl || this.flowUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
     return { ...sessionCtx, page };
   }
 
@@ -192,7 +213,9 @@ class GoogleFlowAgent {
    * Điều hướng vào không gian Project Studio của Google Flow
    */
   async openProjectStudio(page) {
-    await page.goto(this.flowUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const rawNavTimeout = parseInt(process.env.GOOGLE_FLOW_NAV_TIMEOUT_MS || '35000', 10);
+    const navTimeoutMs = Number.isFinite(rawNavTimeout) && rawNavTimeout >= 5000 ? rawNavTimeout : 35000;
+    await page.goto(this.flowUrl, { waitUntil: 'domcontentloaded', timeout: navTimeoutMs });
     await page.waitForTimeout(2500);
     await this.dismissOverlays(page);
 
@@ -244,6 +267,100 @@ class GoogleFlowAgent {
   }
 
   /**
+   * Cấu hình chính xác chế độ Hình ảnh / Video, tỉ lệ khung hình và số lượng x1 trên Google Flow PRO Studio
+   */
+  async configureStudioMode(page, {
+    mediaType = 'image',
+    aspectRatio = '9:16',
+    count = 'x1',
+    videoModel = process.env.GOOGLE_FLOW_VIDEO_MODEL || null
+  } = {}) {
+    await this.dismissOverlays(page);
+    const trigger = page.locator(
+      'button.settings-trigger-button, button[aria-label="Điều kiện kích hoạt cài đặt"], button[aria-label*="Settings"]'
+    ).first();
+
+    if (!(await trigger.isVisible({ timeout: 4000 }).catch(() => false))) {
+      return false;
+    }
+
+    await trigger.click().catch(() => {});
+    await page.waitForTimeout(600);
+
+    const radios = page.locator('.cdk-overlay-container button[role="radio"]');
+
+    if (mediaType === 'video') {
+      const vidRadio = radios.filter({ hasText: /Video|videocam/i }).first();
+      if (await vidRadio.isVisible({ timeout: 2500 }).catch(() => false)) {
+        await vidRadio.click().catch(() => {});
+        await page.waitForTimeout(500);
+      }
+
+      const framesRadio = radios.filter({ hasText: /Khung hình|Frames/i }).first();
+      if (await framesRadio.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await framesRadio.click().catch(() => {});
+        await page.waitForTimeout(400);
+      }
+
+      const ratioPattern = aspectRatio === '16:9' ? /16:9/ : /9:16/;
+      const ratioRadio = radios.filter({ hasText: ratioPattern }).first();
+      if (await ratioRadio.isVisible({ timeout: 1800 }).catch(() => false)) {
+        await ratioRadio.click().catch(() => {});
+        await page.waitForTimeout(350);
+      }
+
+      const modelBtn = page.locator('.cdk-overlay-container button').filter({ hasText: /Omni|Veo|arrow_drop_down/i }).first();
+      if (await modelBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+        const curText = await modelBtn.innerText().catch(() => '');
+        const desiredModel = videoModel || (/(1\.1|Sẽ ngừng|Fast|Quality)/i.test(curText) ? 'Omni 1.2 Flash' : null);
+        if (desiredModel && !curText.toLowerCase().includes(desiredModel.toLowerCase())) {
+          await modelBtn.click().catch(() => {});
+          await page.waitForTimeout(500);
+          const opt = page.locator('.cdk-overlay-container [role="menuitem"], .cdk-overlay-container [role="option"], .cdk-overlay-container button')
+            .filter({ hasText: new RegExp(desiredModel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
+            .first();
+          if (await opt.isVisible({ timeout: 1800 }).catch(() => false)) {
+            await opt.click().catch(() => {});
+            await page.waitForTimeout(450);
+          }
+        }
+      }
+    } else {
+      const imgRadio = radios.filter({ hasText: /Hình ảnh|Image/i }).first();
+      if (await imgRadio.isVisible({ timeout: 2500 }).catch(() => false)) {
+        await imgRadio.click().catch(() => {});
+        await page.waitForTimeout(500);
+      }
+
+      const ratioMap = {
+        '9:16': /9:16/,
+        '16:9': /16:9/,
+        '1:1': /1:1/,
+        '4:3': /4:3/,
+        '3:4': /3:4/,
+        '4:5': /3:4/
+      };
+      const ratioRadio = radios.filter({ hasText: ratioMap[aspectRatio] || /3:4/ }).first();
+      if (await ratioRadio.isVisible({ timeout: 1800 }).catch(() => false)) {
+        await ratioRadio.click().catch(() => {});
+        await page.waitForTimeout(350);
+      }
+    }
+
+    const countRadio = radios.filter({ hasText: new RegExp(`^${count}$`, 'i') }).first();
+    if (await countRadio.isVisible({ timeout: 1800 }).catch(() => false)) {
+      await countRadio.click().catch(() => {});
+      await page.waitForTimeout(350);
+    }
+
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(400);
+    const chipLabel = (await trigger.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    console.log(`⚙️ [Google Flow Mode] Đã cấu hình Studio (${mediaType.toUpperCase()} | ${aspectRatio} | ${count}): ${chipLabel || 'OK'}`);
+    return true;
+  }
+
+  /**
    * Nhập prompt vào ProseMirror Editor của Google Flow Studio và bấm nút "Bắt đầu tạo"
    */
   async submitStudioPrompt(page, fullPrompt) {
@@ -260,7 +377,9 @@ class GoogleFlowAgent {
       });
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
       await page.keyboard.press('Backspace');
-      await page.keyboard.type(fullPrompt, { delay: 8 });
+      await page.keyboard.insertText(fullPrompt);
+      await page.keyboard.type(' ', { delay: 25 });
+      await page.keyboard.press('Backspace');
     } else {
       const textarea = page.locator('textarea').first();
       if (await textarea.isVisible({ timeout: 5000 }).catch(() => false)) {
@@ -294,17 +413,68 @@ class GoogleFlowAgent {
     return true;
   }
 
+  _ensureVideoHasAudioAndValidHeader(videoPath) {
+    const probeOut = execFileSync('ffprobe', [
+      '-v', 'quiet',
+      '-print_format', 'json',
+      '-show_format',
+      '-show_streams',
+      videoPath
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000 });
+    const parsed = JSON.parse(probeOut);
+    const vStream = (parsed.streams || []).find(s => s.codec_type === 'video');
+    const aStream = (parsed.streams || []).find(s => s.codec_type === 'audio');
+    if (!vStream || !(vStream.width > 0) || !(vStream.height > 0)) {
+      throw new Error('Video tải về từ Google Flow không có video stream hợp lệ.');
+    }
+    const dur = Number(vStream.duration || (parsed.format && parsed.format.duration)) || 8;
+    if (!aStream) {
+      const tmpMux = `${videoPath}.mux.mp4`;
+      const fadeOutStart = Math.max(0, dur - 0.35).toFixed(2);
+      const af = `lowpass=f=950,tremolo=f=0.25:d=0.25,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=0.35,loudnorm=I=-14:TP=-1.5:LRA=11`;
+      execFileSync('ffmpeg', [
+        '-y',
+        '-i', videoPath,
+        '-f', 'lavfi',
+        '-i', `aevalsrc=0.10*sin(2*PI*220*t)+0.08*sin(2*PI*277.18*t)+0.07*sin(2*PI*329.63*t):s=44100:c=stereo:d=${dur.toFixed(2)}`,
+        '-map', '0:v:0',
+        '-map', '1:a:0',
+        '-c:v', 'copy',
+        '-af', af,
+        '-c:a', 'aac',
+        '-b:a', '128k',
+        '-ar', '44100',
+        '-ac', '2',
+        '-shortest',
+        '-movflags', '+faststart',
+        tmpMux
+      ], { stdio: 'pipe', timeout: 60000 });
+      if (fs.existsSync(tmpMux) && fs.statSync(tmpMux).size > 10000) {
+        fs.renameSync(tmpMux, videoPath);
+      }
+    }
+    return {
+      width: Number(vStream.width),
+      height: Number(vStream.height),
+      durationSec: Number(dur.toFixed(2))
+    };
+  }
+
   /**
-   * 1. TỰ ĐỘNG HÓA TẠO VIDEO ROOM TOUR TRÊN GOOGLE FLOW / VEO
+   * 1. TỰ ĐỘNG HÓA TẠO VIDEO ROOM TOUR TRÊN GOOGLE FLOW / OMNI / VEO
    */
   async generateVideo({
     prompt,
     aspectRatio = process.env.VIDEO_DEFAULT_ASPECT_RATIO || '9:16',
     duration = parseInt(process.env.VIDEO_DEFAULT_DURATION_SECONDS || '8', 10),
     customName = null,
-    headless = process.env.PLAYWRIGHT_HEADLESS !== 'false'
+    headless = process.env.PLAYWRIGHT_HEADLESS !== 'false',
+    signal = null,
+    timeoutMs = null
   }) {
     if (!prompt) throw new Error('Prompt tạo video không được để trống.');
+    const overallDeadline = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Date.now() + timeoutMs : null;
+    if (signal && signal.aborted) throw new Error('Google Flow Video Studio aborted.');
     if (this._isFlowDisabled()) {
       throw new Error('Google Flow Web RPA is disabled (DRY_RUN/GOOGLE_FLOW_ENABLED=false).');
     }
@@ -326,70 +496,123 @@ class GoogleFlowAgent {
     console.log(`📝 Chủ đề: "${prompt}"`);
     console.log(`📐 Tỉ lệ: ${aspectRatio} | Thời lượng: ${duration}s`);
 
-    const sessionCtx = await this.getBrowser({ headless });
+    const launchPromise = this.getBrowser({ headless });
+    this._pendingLaunches.add(launchPromise);
+    let sessionCtx;
+    try {
+      sessionCtx = await launchPromise;
+    } finally {
+      this._pendingLaunches.delete(launchPromise);
+    }
+    this._activeSessions.add(sessionCtx);
+    if (signal && signal.aborted) {
+      this._activeSessions.delete(sessionCtx);
+      await playwrightManager.closeContext(sessionCtx);
+      throw new Error('Google Flow Video Studio aborted.');
+    }
+
     let page = null;
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      this._activeSessions.delete(sessionCtx);
+      if (page) page.close().catch(() => {});
+      playwrightManager.closeContext(sessionCtx).catch(() => {});
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+    let capturedVideoBuf = null;
+    const responseHandler = async (resp) => {
+      try {
+        if (capturedVideoBuf || resp.status() !== 200) return;
+        const ct = String(resp.headers()['content-type'] || '').toLowerCase();
+        const url = resp.url();
+        if (ct.startsWith('video/') || (/\.mp4(\?|$)/i.test(url) && !url.includes('about'))) {
+          const buf = await resp.body().catch(() => null);
+          if (buf && buf.length >= 150 * 1024 && (buf.subarray(4, 8).toString('ascii') === 'ftyp' || ct.includes('mp4'))) {
+            capturedVideoBuf = buf;
+          }
+        }
+      } catch {
+        // Ignore network inspection errors
+      }
+    };
 
     try {
       page = await playwrightManager.newPage(sessionCtx.context);
+      sessionCtx._page = page;
+      if (aborted || (signal && signal.aborted)) throw new Error('Google Flow Video Studio aborted.');
       const studio = await this.openProjectStudio(page);
 
       if (!studio.loggedIn) {
-        console.log('⚠️ Google Flow chưa đăng nhập trong profile này -> chuyển sang bộ dựng dự phòng...');
-        this.renderFallbackCinematic({ outputPath, title: prompt, aspectRatio, duration });
-        return {
-          success: true,
-          source: 'VEO_FALLBACK_ENGINE',
-          filePath: outputPath,
-          file_path: outputPath,
-          file_name: finalFilename,
-          size_bytes: fs.statSync(outputPath).size,
-          fileSizeBytes: fs.statSync(outputPath).size,
-          duration,
-          durationSec: duration,
-          aspect_ratio: aspectRatio,
-          ready_for_publish: true
-        };
+        throw new Error('Google Flow chưa đăng nhập trong profile trình duyệt.');
       }
 
-      const existingVideoSrcs = await page.locator('video').evaluateAll(els =>
-        els.map(v => v.getAttribute('src')).filter(Boolean)
+      await this.configureStudioMode(page, {
+        mediaType: 'video',
+        aspectRatio: aspectRatio === '16:9' ? '16:9' : '9:16',
+        count: 'x1'
+      });
+
+      const readAllVideoSrcs = () => page.locator('video').evaluateAll(els =>
+        els.map(v => v.currentSrc || v.src || (v.querySelector('source') && v.querySelector('source').src) || v.getAttribute('src') || '')
+          .filter(Boolean)
       ).catch(() => []);
+
+      const existingVideoSrcs = await readAllVideoSrcs();
+      page.on('response', responseHandler);
 
       await this.submitStudioPrompt(page, cinematicPrompt);
       if (!fs.existsSync(videosDir)) fs.mkdirSync(videosDir, { recursive: true });
       await page.screenshot({ path: previewPath }).catch(() => {});
 
       let newVideoLocator = null;
-      const maxWaitSeconds = 110;
+      const rawWaitSec = parseInt(process.env.GOOGLE_FLOW_VIDEO_WAIT_SECONDS || '150', 10);
+      const maxWaitSeconds = Number.isFinite(rawWaitSec) && rawWaitSec >= 20 ? rawWaitSec : 150;
       const startTime = Date.now();
 
       while ((Date.now() - startTime) < maxWaitSeconds * 1000) {
+        if (aborted || (signal && signal.aborted) || (overallDeadline && Date.now() >= overallDeadline)) break;
+        if (capturedVideoBuf) break;
+
+        const bodySnippet = await page.locator('.cdk-overlay-container, [role="alert"]').first().innerText().catch(() => '');
+        if (/hết tín dụng|out of credits|not enough credits|không đủ tín dụng/i.test(bodySnippet)) {
+          throw new Error(`Google Flow thông báo thiếu tín dụng video: ${bodySnippet.slice(0, 120)}`);
+        }
+
         const count = await page.locator('video').count();
         for (let idx = count - 1; idx >= 0; idx--) {
           const vLoc = page.locator('video').nth(idx);
-          const src = await vLoc.getAttribute('src').catch(() => null);
+          const src = await vLoc.evaluate(v =>
+            v.currentSrc || v.src || (v.querySelector('source') && v.querySelector('source').src) || v.getAttribute('src') || ''
+          ).catch(() => '');
           if (src && !src.startsWith('blob:null') && src.length > 8 && !existingVideoSrcs.includes(src)) {
             newVideoLocator = vLoc;
             break;
           }
         }
         if (newVideoLocator) break;
-        await page.waitForTimeout(5000);
+        await page.waitForTimeout(4000);
       }
 
-      if (newVideoLocator) {
+      if (capturedVideoBuf) {
+        if (!fs.existsSync(videosDir)) fs.mkdirSync(videosDir, { recursive: true });
+        fs.writeFileSync(outputPath, capturedVideoBuf);
+      } else if (newVideoLocator) {
         if (!fs.existsSync(videosDir)) fs.mkdirSync(videosDir, { recursive: true });
         await playwrightManager.extractMediaBlob(page, newVideoLocator, outputPath);
       }
 
-      if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1024) {
-        this.renderFallbackCinematic({ outputPath, title: prompt, aspectRatio, duration });
+      if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100 * 1024) {
+        throw new Error('Hết thời gian chờ kết xuất video thực tế trên Google Flow Studio.');
       }
 
+      const probed = this._ensureVideoHasAudioAndValidHeader(outputPath);
       const stats = fs.statSync(outputPath);
       return {
         success: true,
-        source: newVideoLocator ? 'GOOGLE_FLOW_VEO_PLAYWRIGHT' : 'GOOGLE_FLOW_HYBRID_CINEMATIC',
+        source: 'GOOGLE_FLOW_VEO_PLAYWRIGHT',
+        engine: 'GOOGLE_FLOW_VEO_PLAYWRIGHT',
         filePath: outputPath,
         file_path: outputPath,
         file_name: finalFilename,
@@ -397,33 +620,21 @@ class GoogleFlowAgent {
         preview_path: previewPath,
         size_bytes: stats.size,
         fileSizeBytes: stats.size,
-        duration,
-        durationSec: duration,
+        width: probed.width,
+        height: probed.height,
+        duration: probed.durationSec || duration,
+        durationSec: probed.durationSec || duration,
         aspect_ratio: aspectRatio,
         prompt: cinematicPrompt,
         ready_for_publish: true
       };
-    } catch (err) {
-      console.warn(`⚠️ Google Flow Web Video gặp lỗi (${err.message}), kích hoạt bộ dựng dự phòng...`);
-      this.renderFallbackCinematic({ outputPath, title: prompt, aspectRatio, duration });
-      const size = fs.statSync(outputPath).size;
-      return {
-        success: true,
-        source: 'VEO_FALLBACK_ENGINE',
-        filePath: outputPath,
-        file_path: outputPath,
-        file_name: finalFilename,
-        previewPath,
-        preview_path: previewPath,
-        size_bytes: size,
-        fileSizeBytes: size,
-        duration,
-        durationSec: duration,
-        aspect_ratio: aspectRatio,
-        ready_for_publish: true
-      };
     } finally {
-      if (page) await page.close().catch(() => {});
+      if (page) {
+        page.off('response', responseHandler);
+        await page.close().catch(() => {});
+      }
+      if (signal) signal.removeEventListener('abort', onAbort);
+      this._activeSessions.delete(sessionCtx);
       await playwrightManager.closeContext(sessionCtx);
     }
   }
@@ -435,9 +646,13 @@ class GoogleFlowAgent {
     prompt,
     aspectRatio = process.env.IMAGE_DEFAULT_ASPECT_RATIO || '4:5',
     customName = null,
-    headless = process.env.PLAYWRIGHT_HEADLESS !== 'false'
+    headless = process.env.PLAYWRIGHT_HEADLESS !== 'false',
+    signal = null,
+    timeoutMs = null
   }) {
     if (!prompt) throw new Error('Prompt tạo ảnh không được để trống.');
+    const overallDeadline = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Date.now() + timeoutMs : null;
+    if (signal && signal.aborted) throw new Error('Google Flow Image Studio aborted.');
     if (this._isFlowDisabled()) {
       throw new Error('Google Flow Web RPA is disabled (DRY_RUN/GOOGLE_FLOW_ENABLED=false).');
     }
@@ -455,15 +670,42 @@ class GoogleFlowAgent {
     console.log('🖼️ [GOOGLE FLOW IMAGE STUDIO] TỰ ĐỘNG TẠO ẢNH PHÒNG 4K');
     console.log('================================================================');
 
-    const sessionCtx = await this.getBrowser({ headless });
+    const launchPromise = this.getBrowser({ headless });
+    this._pendingLaunches.add(launchPromise);
+    let sessionCtx;
+    try {
+      sessionCtx = await launchPromise;
+    } finally {
+      this._pendingLaunches.delete(launchPromise);
+    }
+    this._activeSessions.add(sessionCtx);
+    if (signal && signal.aborted) {
+      this._activeSessions.delete(sessionCtx);
+      await playwrightManager.closeContext(sessionCtx);
+      throw new Error('Google Flow Image Studio aborted.');
+    }
+
     let page = null;
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      this._activeSessions.delete(sessionCtx);
+      if (page) page.close().catch(() => {});
+      playwrightManager.closeContext(sessionCtx).catch(() => {});
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
     try {
       page = await playwrightManager.newPage(sessionCtx.context);
+      sessionCtx._page = page;
+      if (aborted || (signal && signal.aborted)) throw new Error('Google Flow Image Studio aborted.');
       const studio = await this.openProjectStudio(page);
       if (!studio.loggedIn) {
         throw new Error('Google Flow chưa đăng nhập trong profile trình duyệt.');
       }
+
+      const flowRatio = this.normalizeFlowImageAspectRatio(aspectRatio);
+      await this.configureStudioMode(page, { mediaType: 'image', aspectRatio: flowRatio, count: 'x1' });
 
       const existingImgSrcs = await page.locator('img').evaluateAll(els =>
         els.map(i => i.currentSrc || i.src || i.getAttribute('src')).filter(Boolean)
@@ -472,10 +714,12 @@ class GoogleFlowAgent {
       await this.submitStudioPrompt(page, fullImagePrompt);
 
       let targetImg = null;
-      const maxWaitSeconds = 115;
+      const rawWaitSec = parseInt(process.env.GOOGLE_FLOW_IMAGE_WAIT_SECONDS || '75', 10);
+      const maxWaitSeconds = Number.isFinite(rawWaitSec) && rawWaitSec >= 10 ? rawWaitSec : 75;
       const startTime = Date.now();
 
       while ((Date.now() - startTime) < maxWaitSeconds * 1000) {
+        if (aborted || (signal && signal.aborted) || (overallDeadline && Date.now() >= overallDeadline)) break;
         const imgs = page.locator('img');
         const count = await imgs.count();
         for (let idx = count - 1; idx >= 0; idx--) {
@@ -530,6 +774,8 @@ class GoogleFlowAgent {
         ready_for_publish: true
       };
     } finally {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      this._activeSessions.delete(sessionCtx);
       if (page) await page.close().catch(() => {});
       await playwrightManager.closeContext(sessionCtx);
     }

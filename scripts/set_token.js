@@ -24,7 +24,7 @@ function upsertEnvKey(content, key, value) {
   return `${content.trimEnd()}\n${key}=${value}\n`;
 }
 
-async function exchangeForLongLivedUserToken({ appId, appSecret, shortToken, graphVersion = 'v21.0' }) {
+async function exchangeForLongLivedUserToken({ appId, appSecret, shortToken, graphVersion = 'v25.0' }) {
   const url = new URL(`https://graph.facebook.com/${graphVersion}/oauth/access_token`);
   url.searchParams.set('grant_type', 'fb_exchange_token');
   url.searchParams.set('client_id', appId);
@@ -88,7 +88,7 @@ async function main() {
   }
 
   require('../lib/env-loader').loadEnv();
-  const graphVersion = process.env.META_GRAPH_VERSION || 'v21.0';
+  const graphVersion = process.env.META_GRAPH_VERSION || 'v25.0';
   let activeUserOrPageToken = inputToken;
 
   // Nếu có truyền --secret <APP_SECRET>, tự động quy đổi User Token 1h -> Long-Lived User Token 60 ngày -> Page Token VĨNH VIỄN!

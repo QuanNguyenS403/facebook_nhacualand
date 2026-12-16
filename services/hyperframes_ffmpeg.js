@@ -184,7 +184,9 @@ class HyperframesFFmpeg {
 
     const fadeOutStart = Math.max(0, dur - 0.35).toFixed(2);
     filterParts.push(
-      `[${count}:a]afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=0.35,loudnorm=I=-14:TP=-1.5:LRA=11[aout]`
+      resolvedAudio
+        ? `[${count}:a]afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=0.35,loudnorm=I=-14:TP=-1.5:LRA=11[aout]`
+        : `[${count}:a]lowpass=f=950,tremolo=f=0.25:d=0.25,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=0.35,loudnorm=I=-14:TP=-1.5:LRA=11[aout]`
     );
 
     args.push(
@@ -436,6 +438,67 @@ class HyperframesFFmpeg {
         blackDetected: false
       }
     };
+  }
+
+  isSyntheticFallbackEngine(engine = '') {
+    const norm = String(engine || '').toUpperCase().trim();
+    return [
+      'FFMPEG_ARCHITECTURAL_FALLBACK',
+      'DRY_RUN_ARCHITECTURAL_PNG',
+      'VEO_FALLBACK_ENGINE',
+      'GOOGLE_FLOW_HYBRID_CINEMATIC',
+      'HYPERFRAMES_FFMPEG_DRY_RUN'
+    ].includes(norm);
+  }
+
+  /**
+   * Cổng Giám Sát Chất Lượng Khách Hàng (CUSTOMER_MEDIA_QA_GATE):
+   * Chặn tuyệt đối 100% ảnh/video gradient phẳng placeholder không bao giờ được xuất bản lên mạng xã hội.
+   */
+  async verifyCustomerPublishableMedia(filePath, { type = 'video', engine = null } = {}) {
+    if (this.isSyntheticFallbackEngine(engine)) {
+      return {
+        passed: false,
+        reason: `Blocked synthetic placeholder engine (${engine}) from customer publication`,
+        metrics: { engine }
+      };
+    }
+
+    const base = await this.validateMediaQuality(filePath, type);
+    if (!base.passed) {
+      return base;
+    }
+
+    const ent = spawnSync('ffmpeg', [
+      '-v', 'info',
+      '-i', filePath,
+      '-vf', 'format=yuv420p,entropy,metadata=mode=print',
+      '-frames:v', type === 'video' ? '5' : '1',
+      '-f', 'null', '-'
+    ], { encoding: 'utf8', timeout: 25000 });
+
+    const stderr = String(ent.stderr || '');
+    const yEntropyMatches = [...stderr.matchAll(/lavfi\.entropy\.normalized_entropy\.normal\.Y=([0-9.]+)/g)]
+      .map(m => Number(m[1]))
+      .filter(Number.isFinite);
+
+    if (yEntropyMatches.length > 0) {
+      const avgYEntropy = yEntropyMatches.reduce((a, b) => a + b, 0) / yEntropyMatches.length;
+      if (avgYEntropy < 0.78) {
+        return {
+          passed: false,
+          reason: `Blocked synthetic flat gradient placeholder from customer publication (normalized_entropy.Y=${avgYEntropy.toFixed(3)} < 0.78)`,
+          metrics: { ...base.metrics, avgYEntropy: Number(avgYEntropy.toFixed(4)) }
+        };
+      }
+      return {
+        passed: true,
+        reason: 'OK',
+        metrics: { ...base.metrics, avgYEntropy: Number(avgYEntropy.toFixed(4)) }
+      };
+    }
+
+    return base;
   }
 
   async extractPreviewFrame(videoPath, previewPath = null) {

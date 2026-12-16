@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Read", "Grep", "Glob", "WebSearch", "WebFetch", "Agent", "Skill",
+      "Edit(./ops/STATE.md)", "Edit(./ops/LESSONS.md)", "Edit(./ops/queue/**)", "Edit(./ops/meetings/**)", "Edit(./data/approved/**)",
+      "Bash(npm run reconcile)", "Bash(npm run publish:approved)", "Bash(npm run inbox:pull)",
+      "Bash(npm run inbox:reply -- *)", "Bash(npm run metrics:pull)", "Bash(npm run report:weekly)", "Bash(npm run media:render -- *)"
+    ],
+    "deny": [
+      "Read(./.env)", "Read(./data/browser_profile/**)",
+      "Edit(./AGENTS.md)", "Edit(./CLAUDE.md)", "Edit(./.claude/**)", "Edit(./ops/DECISIONS.md)", "Edit(./ops/automation/**)",
+      "Edit(./lib/**)", "Edit(./package.json)", "Bash(git push *)"
+    ]
+  }
+}

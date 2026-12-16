@@ -21,14 +21,19 @@ const {
   evaluateContent,
   evaluateOmnichannelCaptions,
   checkPublishRateLimit,
+  checkDuplicateContent,
   recordPublishEvent
 } = require('../lib/governance');
+const { verifyListingForPublication, verifyAssetRights } = require('../lib/source-truth');
 const { openDb, sha256 } = require('../lib/db');
 const metaPlaywrightPublisher = require('./meta_playwright_publisher');
 const instagramPlaywrightPublisher = require('./instagram_playwright_publisher');
 const threadsPlaywrightPublisher = require('./threads_playwright_publisher');
+const makeWebhookPublisher = require('./make_webhook_publisher');
+const mediaHost = require('./media_host');
 const playwrightManager = require('./playwright_manager');
 const imageEngine = require('./image_engine');
+const hyperframesFFmpeg = require('./hyperframes_ffmpeg');
 
 const CHANNEL_ALIASES = {
   facebook: 'facebook',
@@ -206,10 +211,23 @@ function normalizePlatformResult(platform, rawResult, defaultEngine = 'PLAYWRIGH
     (rawResult.id && !rawResult.error) ||
     (rawResult.post_id && !rawResult.error)
   );
+  const errorMsg = success ? null : (rawResult.error || rawResult.reason || (isUnknown ? 'UNKNOWN_RECONCILE_REQUIRED' : 'Lỗi không xác định'));
+  const sessionExpired = !success && !isUnknown && Boolean(
+    rawResult.sessionExpired ||
+    /chưa đăng nhập|hết hạn|social:session|accounts\/login/i.test(String(errorMsg || ''))
+  );
+  const blockedByBrandAssetGuard = Boolean(rawResult.blockedByBrandAssetGuard);
+  const status = isUnknown
+    ? 'UNKNOWN'
+    : (success
+      ? 'VERIFIED'
+      : (sessionExpired
+        ? 'SESSION_EXPIRED'
+        : (blockedByBrandAssetGuard ? 'BRAND_GUARD_BLOCKED' : 'FAILED')));
 
   return {
     success,
-    status: isUnknown ? 'UNKNOWN' : (success ? 'VERIFIED' : 'FAILED'),
+    status,
     platform,
     engine: rawResult.engine || defaultEngine,
     contentType: rawResult.contentType || null,
@@ -218,9 +236,12 @@ function normalizePlatformResult(platform, rawResult, defaultEngine = 'PLAYWRIGH
     permalink: rawResult.permalink || null,
     proofScreenshot: rawResult.proofScreenshot || null,
     crossPostedInstagram: Boolean(rawResult.crossPostedInstagram),
-    blockedByBrandAssetGuard: Boolean(rawResult.blockedByBrandAssetGuard),
+    sessionExpired,
+    blockedByBrandAssetGuard,
     blockedBySafetyPolicy: Boolean(rawResult.blockedBySafetyPolicy),
-    error: success ? null : (rawResult.error || rawResult.reason || (isUnknown ? 'UNKNOWN_RECONCILE_REQUIRED' : 'Lỗi không xác định')),
+    detectedHandle: rawResult.detectedHandle || null,
+    remedyCommand: rawResult.remedyCommand || ((sessionExpired || blockedByBrandAssetGuard) ? 'npm run social:session' : null),
+    error: errorMsg,
     timestamp: rawResult.timestamp || new Date().toISOString(),
     raw: rawResult
   };
@@ -241,6 +262,9 @@ async function publishDirect({
   spaceArchetype = null,
   slotId = null,
   workOrderId = null,
+  listingId = null,
+  assetId = null,
+  isAiMedia = false,
   link = process.env.BRAND_WEBSITE || 'https://nhacualand.com',
   force = false,
   dryRun = process.env.DRY_RUN === 'true',
@@ -262,9 +286,40 @@ async function publishDirect({
     throw new Error(`Nội dung bị chặn bởi bộ lọc an toàn thương hiệu: ${omniCheck.violations.join('; ')}`);
   }
 
-  const fbText = omniCheck.results.facebook.normalizedMessage;
-  const igText = omniCheck.results.instagram.normalizedMessage;
-  const thText = omniCheck.results.threads.normalizedMessage;
+  // 1.2. Cổng xác minh phòng & bản quyền tài sản (Item 4)
+  if (listingId) {
+    const listingCheck = verifyListingForPublication(listingId);
+    if (!listingCheck.valid) {
+      throw new Error(`Nội dung gắn với phòng bị chặn (${listingId}): ${listingCheck.reason}`);
+    }
+  }
+  if (assetId) {
+    for (const ch of targets) {
+      const assetCheck = verifyAssetRights(assetId, { channel: ch });
+      if (!assetCheck.valid) {
+        throw new Error(`Tài sản media bị chặn trên ${ch} (${assetId}): ${assetCheck.reason}`);
+      }
+    }
+  }
+
+  // 1.3. Chống trùng nội dung trong 30 ngày (Item 5)
+  if (!force && !dryRun && !offline) {
+    const dupCheck = checkDuplicateContent(primaryText, { days: 30 });
+    if (dupCheck.duplicate) {
+      throw new Error(`Nội dung bị chặn do trùng lặp: ${dupCheck.reason}`);
+    }
+  }
+
+  const appendAiLabel = (txt) => {
+    const s = String(txt || '').trim();
+    if (!s) return s;
+    if (/Ảnh minh họa tạo bằng AI/i.test(s)) return s;
+    return `${s}\nẢnh minh họa tạo bằng AI`;
+  };
+
+  let fbText = isAiMedia ? appendAiLabel(omniCheck.results.facebook.normalizedMessage) : omniCheck.results.facebook.normalizedMessage;
+  let igText = isAiMedia ? appendAiLabel(omniCheck.results.instagram.normalizedMessage) : omniCheck.results.instagram.normalizedMessage;
+  let thText = isAiMedia ? appendAiLabel(omniCheck.results.threads.normalizedMessage) : omniCheck.results.threads.normalizedMessage;
   const contentHash = sha256(`${fbText}|${igText}|${thText}|${media_url || ''}`).slice(0, 16);
 
   const results = {
@@ -317,15 +372,153 @@ async function publishDirect({
       activeMedia = generatedImg.file_path;
       mediaInfo = classifyMediaInput(activeMedia);
       results.mediaUsed = activeMedia;
+      fbText = appendAiLabel(fbText);
+      igText = appendAiLabel(igText);
+      thText = appendAiLabel(thText);
       console.log(`   -> ✅ File media sẵn sàng: ${path.basename(activeMedia)} (${generatedImg.source_engine || generatedImg.source})`);
     } catch (imgErr) {
       console.warn(`   ⚠️ Lỗi tạo ảnh AI tự động: ${imgErr.message}`);
     }
   }
 
+  // 2.5. Cổng Giám Sát Chất Lượng Khách Hàng cho mọi media thực tế trong D:\Facebook\data
+  const resolvedDataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data')).toLowerCase();
+  if (
+    activeMedia &&
+    mediaInfo.existsLocal &&
+    process.env.ALLOW_SYNTHETIC_FALLBACK_PUBLISH !== 'true' &&
+    path.resolve(activeMedia).toLowerCase().startsWith(resolvedDataDir)
+  ) {
+    const qaGate = await hyperframesFFmpeg.verifyCustomerPublishableMedia(activeMedia, {
+      type: mediaInfo.isVideo ? 'video' : 'image'
+    });
+    if (!qaGate.passed) {
+      throw new Error(`🛑 CUSTOMER_MEDIA_QA_GATE chặn xuất bản media không đạt chuẩn khách hàng (${path.basename(activeMedia)}): ${qaGate.reason}`);
+    }
+  }
+
   const headless = process.env.PLAYWRIGHT_HEADLESS !== 'false';
+  const apiOnlyMode = process.env.API_ONLY_MODE === 'true';
   const tokenCapabilities = await fbApi.verifyToken().catch(() => ({ valid: false }));
   const staggerPause = () => delay(Math.floor(Math.random() * 2000) + 2500);
+
+  let publicMediaUrl = mediaInfo.isRemote ? activeMedia : null;
+  let publicMediaError = null;
+  const anyMakeTarget = targets.some(t => makeWebhookPublisher.isMakeWebhookEnabled(t));
+  if (activeMedia && mediaInfo.existsLocal && anyMakeTarget) {
+    try {
+      const hosted = await mediaHost.resolvePublicMediaUrl(activeMedia);
+      if (hosted && hosted.url) {
+        publicMediaUrl = hosted.url;
+        console.log(`☁️ [Media Bridge] Đã đưa media lên ${hosted.provider}: ${publicMediaUrl}`);
+      } else if (hosted && hosted.reason) {
+        publicMediaError = hosted.reason;
+        console.warn(`⚠️ [Media Bridge] ${hosted.reason}`);
+      }
+    } catch (hostErr) {
+      publicMediaError = hostErr.message;
+      console.warn(`⚠️ [Media Bridge] Lỗi upload media công khai: ${hostErr.message}`);
+    }
+  }
+
+  async function tryPublishViaMakeWebhook({
+    channel,
+    resolvedContentType,
+    caption,
+    slotId: sId,
+    workOrderId: wId,
+    variantId,
+    accountId,
+    contentHash: cHash,
+    spaceArchetype: sArch
+  }) {
+    if (!makeWebhookPublisher.isMakeWebhookEnabled(channel)) {
+      return { handled: false };
+    }
+    if (channel === 'instagram' && !publicMediaUrl) {
+      const reason = publicMediaError
+        ? `Instagram qua Make.com cần Public HTTPS media_url (${publicMediaError})`
+        : 'Instagram qua Make.com bắt buộc có ảnh/video với Public HTTPS URL (cấu hình MEDIA_HOST_PROVIDER trong .env).';
+      if (apiOnlyMode) {
+        upsertPublicationState({
+          slotId: sId, workOrderId: wId, variantId, accountId, channel,
+          contentVersion: cHash, status: 'FAILED', engine: 'MAKE_WEBHOOK', errorMessage: reason
+        });
+        return {
+          handled: true,
+          result: normalizePlatformResult(channel, { success: false, error: reason }, 'MAKE_WEBHOOK')
+        };
+      }
+      console.warn(`   ⚠️ ${reason}`);
+      return { handled: false };
+    }
+
+    upsertPublicationState({
+      slotId: sId, workOrderId: wId, variantId, accountId, channel,
+      contentVersion: cHash, status: 'SUBMITTING', engine: 'MAKE_WEBHOOK'
+    });
+    try {
+      console.log(`   🔗 Đang gửi sang Make.com Webhook (${channel})...`);
+      const makeRes = await makeWebhookPublisher.publishViaMakeWebhook({
+        platform: channel,
+        contentType: resolvedContentType,
+        message: caption,
+        mediaUrl: publicMediaUrl,
+        link: channel === 'facebook' ? link : null,
+        slotId: sId,
+        spaceArchetype: sArch,
+        variantId
+      });
+      upsertPublicationState({
+        slotId: sId, workOrderId: wId, variantId, accountId, channel,
+        contentVersion: cHash, status: 'VERIFIED',
+        providerPostId: makeRes.postId, permalink: makeRes.permalink, engine: 'MAKE_WEBHOOK'
+      });
+      recordPublishEvent({
+        platform: channel,
+        contentType: resolvedContentType,
+        message: caption,
+        mediaPath: publicMediaUrl || activeMedia,
+        spaceArchetype: sArch,
+        engine: 'MAKE_WEBHOOK',
+        remote_post_id: makeRes.postId,
+        permalink: makeRes.permalink,
+        slot_id: sId,
+        account_id: accountId,
+        status: 'VERIFIED'
+      });
+      console.log(`   -> ✅ Đã đẩy ${channel} qua Make.com Webhook thành công! (ID: ${makeRes.postId})`);
+      return {
+        handled: true,
+        result: normalizePlatformResult(channel, makeRes, 'MAKE_WEBHOOK')
+      };
+    } catch (makeErr) {
+      if (isAmbiguousNetworkError(makeErr)) {
+        console.warn(`   ⚠️ Timeout/lỗi mạng Make.com Webhook (${makeErr.message}). Ghi UNKNOWN để đối soát.`);
+        upsertPublicationState({
+          slotId: sId, workOrderId: wId, variantId, accountId, channel,
+          contentVersion: cHash, status: 'UNKNOWN', engine: 'MAKE_WEBHOOK', errorMessage: makeErr.message
+        });
+        return {
+          handled: true,
+          result: normalizePlatformResult(channel, { status: 'UNKNOWN', engine: 'MAKE_WEBHOOK', error: makeErr.message }, 'MAKE_WEBHOOK')
+        };
+      }
+      if (apiOnlyMode) {
+        console.error(`   ❌ Lỗi Make.com Webhook (${channel}): ${makeErr.message}`);
+        upsertPublicationState({
+          slotId: sId, workOrderId: wId, variantId, accountId, channel,
+          contentVersion: cHash, status: 'FAILED', engine: 'MAKE_WEBHOOK', errorMessage: makeErr.message
+        });
+        return {
+          handled: true,
+          result: normalizePlatformResult(channel, { success: false, error: makeErr.message }, 'MAKE_WEBHOOK')
+        };
+      }
+      console.warn(`   ⚠️ Make.com Webhook (${channel}) thất bại (${makeErr.message}). Chuyển sang fallback...`);
+      return { handled: false };
+    }
+  }
 
   let browserStarted = false;
   const ensureBrowserSession = async () => {
@@ -362,6 +555,19 @@ async function publishDirect({
               blockedBySafetyPolicy: true,
               reason: rateCheck.reason
             });
+            fbHandled = true;
+          }
+        }
+
+        if (!fbHandled) {
+          const makeFb = await tryPublishViaMakeWebhook({
+            channel: 'facebook',
+            resolvedContentType: activeMedia ? (mediaInfo.isVideo ? 'reel' : 'photo') : contentType,
+            caption: fbText,
+            slotId, workOrderId, variantId, accountId, contentHash, spaceArchetype
+          });
+          if (makeFb.handled) {
+            results.facebook = makeFb.result;
             fbHandled = true;
           }
         }
@@ -435,8 +641,17 @@ async function publishDirect({
         }
 
         if (!fbHandled) {
-          try {
-            await ensureBrowserSession();
+          if (apiOnlyMode) {
+            const errMsg = 'API_ONLY_MODE=true: Đã tắt Chrome/Playwright Profile 38. Hãy cấu hình MAKE_WEBHOOK_URL hoặc Meta Graph API Token.';
+            console.error(`   ❌ ${errMsg}`);
+            results.facebook = normalizePlatformResult('facebook', { success: false, error: errMsg }, 'API_ONLY_GUARD');
+            upsertPublicationState({
+              slotId, workOrderId, variantId, accountId, channel: 'facebook',
+              contentVersion: contentHash, status: 'FAILED', engine: 'API_ONLY_GUARD', errorMessage: errMsg
+            });
+          } else {
+            try {
+              await ensureBrowserSession();
             const mbsResult = await metaPlaywrightPublisher.publish({
               contentType: activeMedia ? (mediaInfo.isVideo ? 'reel' : 'photo') : contentType,
               message: fbText,
@@ -459,11 +674,12 @@ async function publishDirect({
           } catch (mbsErr) {
             console.error(`   ❌ Lỗi Playwright Facebook: ${mbsErr.message}`);
             results.facebook = normalizePlatformResult('facebook', { success: false, error: mbsErr.message }, 'PLAYWRIGHT_FB');
-            upsertPublicationState({
-              slotId, workOrderId, variantId, accountId, channel: 'facebook',
-              contentVersion: contentHash, status: 'FAILED',
-              engine: 'PLAYWRIGHT_FB', errorMessage: mbsErr.message
-            });
+              upsertPublicationState({
+                slotId, workOrderId, variantId, accountId, channel: 'facebook',
+                contentVersion: contentHash, status: 'FAILED',
+                engine: 'PLAYWRIGHT_FB', errorMessage: mbsErr.message
+              });
+            }
           }
         }
       }
@@ -521,6 +737,19 @@ async function publishDirect({
               blockedBySafetyPolicy: true,
               reason: rateCheck.reason
             });
+            igHandled = true;
+          }
+        }
+
+        if (!igHandled) {
+          const makeIg = await tryPublishViaMakeWebhook({
+            channel: 'instagram',
+            resolvedContentType: mediaInfo.isVideo ? 'reel' : 'photo',
+            caption: igText,
+            slotId, workOrderId, variantId, accountId, contentHash, spaceArchetype
+          });
+          if (makeIg.handled) {
+            results.instagram = makeIg.result;
             igHandled = true;
           }
         }
@@ -584,8 +813,17 @@ async function publishDirect({
         }
 
         if (!igHandled) {
-          try {
-            if (!mediaInfo.existsLocal) {
+          if (apiOnlyMode) {
+            const errMsg = 'API_ONLY_MODE=true: Đã tắt Chrome/Playwright Profile 38. Hãy cấu hình MAKE_WEBHOOK_URL + MEDIA_HOST_PROVIDER hoặc IG Graph API Token.';
+            console.error(`   ❌ ${errMsg}`);
+            results.instagram = normalizePlatformResult('instagram', { success: false, error: errMsg }, 'API_ONLY_GUARD');
+            upsertPublicationState({
+              slotId, workOrderId, variantId, accountId, channel: 'instagram',
+              contentVersion: contentHash, status: 'FAILED', engine: 'API_ONLY_GUARD', errorMessage: errMsg
+            });
+          } else {
+            try {
+              if (!mediaInfo.existsLocal) {
               throw new Error(mediaInfo.isRemote
                 ? 'Media là URL từ xa nhưng IG Graph API chưa khả dụng; không tự sinh ảnh thay thế.'
                 : 'Thiếu file media cục bộ hợp lệ để đăng Instagram qua Playwright.');
@@ -612,11 +850,12 @@ async function publishDirect({
           } catch (igErr) {
             console.error(`   ❌ Lỗi Instagram: ${igErr.message}`);
             results.instagram = normalizePlatformResult('instagram', { success: false, error: igErr.message }, 'PLAYWRIGHT_INSTAGRAM');
-            upsertPublicationState({
-              slotId, workOrderId, variantId, accountId, channel: 'instagram',
-              contentVersion: contentHash, status: 'FAILED',
-              engine: 'PLAYWRIGHT_INSTAGRAM', errorMessage: igErr.message
-            });
+              upsertPublicationState({
+                slotId, workOrderId, variantId, accountId, channel: 'instagram',
+                contentVersion: contentHash, status: 'FAILED',
+                engine: 'PLAYWRIGHT_INSTAGRAM', errorMessage: igErr.message
+              });
+            }
           }
         }
       }
@@ -649,6 +888,19 @@ async function publishDirect({
               blockedBySafetyPolicy: true,
               reason: rateCheck.reason
             });
+            thHandled = true;
+          }
+        }
+
+        if (!thHandled) {
+          const makeTh = await tryPublishViaMakeWebhook({
+            channel: 'threads',
+            resolvedContentType: activeMedia ? (mediaInfo.isVideo ? 'reel' : 'photo') : 'text',
+            caption: thText,
+            slotId, workOrderId, variantId, accountId, contentHash, spaceArchetype
+          });
+          if (makeTh.handled) {
+            results.threads = makeTh.result;
             thHandled = true;
           }
         }
@@ -710,8 +962,17 @@ async function publishDirect({
         }
 
         if (!thHandled) {
-          try {
-            await ensureBrowserSession();
+          if (apiOnlyMode) {
+            const errMsg = 'API_ONLY_MODE=true: Đã tắt Chrome/Playwright Profile 38. Hãy cấu hình MAKE_WEBHOOK_URL hoặc Threads API Token.';
+            console.error(`   ❌ ${errMsg}`);
+            results.threads = normalizePlatformResult('threads', { success: false, error: errMsg }, 'API_ONLY_GUARD');
+            upsertPublicationState({
+              slotId, workOrderId, variantId, accountId, channel: 'threads',
+              contentVersion: contentHash, status: 'FAILED', engine: 'API_ONLY_GUARD', errorMessage: errMsg
+            });
+          } else {
+            try {
+              await ensureBrowserSession();
             const thResult = await threadsPlaywrightPublisher.publish({
               message: thText,
               mediaPath: mediaInfo.existsLocal ? activeMedia : null,
@@ -732,11 +993,12 @@ async function publishDirect({
           } catch (thErr) {
             console.error(`   ❌ Lỗi Playwright Threads: ${thErr.message}`);
             results.threads = normalizePlatformResult('threads', { success: false, error: thErr.message }, 'PLAYWRIGHT_THREADS');
-            upsertPublicationState({
-              slotId, workOrderId, variantId, accountId, channel: 'threads',
-              contentVersion: contentHash, status: 'FAILED',
-              engine: 'PLAYWRIGHT_THREADS', errorMessage: thErr.message
-            });
+              upsertPublicationState({
+                slotId, workOrderId, variantId, accountId, channel: 'threads',
+                contentVersion: contentHash, status: 'FAILED',
+                engine: 'PLAYWRIGHT_THREADS', errorMessage: thErr.message
+              });
+            }
           }
         }
       }
@@ -753,20 +1015,38 @@ async function publishDirect({
   results.successfulTargets = targets.filter(t => results[t] && results[t].success === true);
   results.failedTargets = targets.filter(t => !results[t] || results[t].success !== true);
   results.unknownTargets = targets.filter(t => results[t] && results[t].status === 'UNKNOWN');
+  results.sessionExpiredTargets = targets.filter(t => results[t] && results[t].sessionExpired === true);
+  results.brandBlockedTargets = targets.filter(t => results[t] && results[t].blockedByBrandAssetGuard === true);
 
   console.log('\n----------------------------------------------------------------');
   console.log('📋 BÁO CÁO KẾT QUẢ XUẤT BẢN ĐA KÊNH:');
   console.log('----------------------------------------------------------------');
   for (const t of targets) {
     const res = results[t];
-    const statusIcon = res && res.success ? '✅' : (res && res.status === 'UNKNOWN' ? '⏳' : '❌');
-    const engineInfo = res ? `[${res.engine || 'N/A'}]` : '';
+    const statusIcon = res && res.success
+      ? '✅'
+      : (res && res.status === 'UNKNOWN'
+        ? '⏳'
+        : (res && res.sessionExpired ? '🔑' : (res && res.blockedByBrandAssetGuard ? '🛡️' : '❌')));
+    const statusTag = res ? `[${res.status || 'N/A'} | ${res.engine || 'N/A'}]` : '';
     const detail = res && res.success
       ? (res.proofScreenshot ? `Bằng chứng: ${path.basename(res.proofScreenshot)}` : (res.postId ? `Post ID: ${res.postId}` : 'Thành công'))
       : (res ? res.error : 'Chưa chạy');
-    console.log(`${statusIcon} ${t.toUpperCase().padEnd(10)}: ${engineInfo} ${detail}`);
+    console.log(`${statusIcon} ${t.toUpperCase().padEnd(10)}: ${statusTag} ${detail}`);
   }
   console.log('----------------------------------------------------------------');
+  if (results.sessionExpiredTargets.length > 0 || results.brandBlockedTargets.length > 0) {
+    if (results.sessionExpiredTargets.length > 0) {
+      console.warn(`🔑 Kênh mất phiên Profile 38: [${results.sessionExpiredTargets.join(', ')}]`);
+    }
+    if (results.brandBlockedTargets.length > 0) {
+      console.warn(`🛡️ Kênh bị Brand Asset Guard chặn do sai tài khoản: [${results.brandBlockedTargets.join(', ')}]`);
+    }
+    console.warn('👉 Chạy lại lệnh sau để gia hạn phiên / chọn đúng tài khoản trong Profile 38:');
+    console.warn('   npm run social:session');
+    console.warn('   (Kiểm tra lại sau khi đăng nhập: npm run social:check)');
+    console.log('----------------------------------------------------------------');
+  }
   console.log(results.success
     ? '🎉 TẤT CẢ CÁC KÊNH MỤC TIÊU ĐỀU ĐÃ XUẤT BẢN THÀNH CÔNG!'
     : (results.partialSuccess

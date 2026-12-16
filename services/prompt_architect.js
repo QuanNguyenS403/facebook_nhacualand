@@ -181,6 +181,15 @@ class PromptArchitect {
     );
   }
 
+  sanitizeVisualScene(text = '') {
+    const cleaned = String(text || '')
+      .replace(/\b(mouldy?|moldy?|mildew|stained|peeling\s+paint|dirty|filthy|grimy|derelict|dilapidated|messy|cluttered|unmade|trash|garbage|damp\s+stain|dampness|rundown|run-down|cracked\s+walls?|mold\s+spots?)\b/gi, 'clean')
+      .replace(/\b(clean\s+){2,}/gi, 'clean ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned;
+  }
+
   buildArchitecturalPrompt({
     prompt = '',
     title = '',
@@ -188,7 +197,7 @@ class PromptArchitect {
     aspectRatio = '3:4',
     preferredId = null
   } = {}) {
-    const cleanPrompt = String(prompt || '').trim();
+    const cleanPrompt = this.sanitizeVisualScene(prompt);
     const hasCustomRichPrompt = cleanPrompt && !this.isLegacyPlaceholder(cleanPrompt) && cleanPrompt.length > 50;
 
     let baseScene = '';
@@ -209,10 +218,11 @@ class PromptArchitect {
 
     const promptParts = [
       baseScene,
+      'spotless clean walls, neatly made bed, tidy lived-in realistic affordable Vietnamese rental room',
       randomLighting,
       randomAngle,
       'Photorealistic real estate architectural photography, real Vietnamese rental room interior, Hasselblad medium format clarity, 8K ultra-detailed texture',
-      'absolutely no text, no watermark, no overlays, no graphic icons, no CGI artifacts, no distorted perspective, no unrealistic luxury'
+      'absolutely no text, no watermark, no overlays, no graphic icons, no CGI artifacts, no distorted perspective, pristine well-maintained interior'
     ];
 
     return {
@@ -231,14 +241,27 @@ class PromptArchitect {
     return built.prompt;
   }
 
-  buildVeoVideoPrompt({ topic = '', title = '', hook = '', aspectRatio = '9:16' } = {}) {
-    const arch = this.selectDiverseArchetype({ topic: `${title} ${hook} ${topic}` });
+  buildVeoVideoPrompt({ topic = '', title = '', hook = '', scenes = null, aspectRatio = '9:16', preferredId = null } = {}) {
+    const arch = this.selectDiverseArchetype({ topic: `${title} ${hook} ${topic}`, preferredId });
     const isPortrait = aspectRatio === '9:16';
     const framing = isPortrait
       ? 'vertical 9:16 smartphone framing for Instagram Reels and Facebook Reels'
       : 'cinematic wide 16:9 architectural framing';
 
-    return `Create a photorealistic continuous unbroken room tour video (${framing}): Smooth gimbal camera gently gliding through ${arch.name}. ${arch.corePrompt}. Gentle morning natural sunlight, real life textures, peaceful ambient acoustic atmosphere. Absolutely no text, no logo, no watermark, no CGI distortion.`;
+    let sceneFlow = '';
+    if (Array.isArray(scenes) && scenes.length > 0) {
+      const beats = scenes
+        .slice(0, 4)
+        .map(s => (typeof s === 'string' ? s : (s && (s.visual_action || s.visual || s.description)) || ''))
+        .map(line => this.sanitizeVisualScene(line))
+        .filter(Boolean);
+      if (beats.length > 0) {
+        sceneFlow = ` Camera progression: ${beats.join(' -> ')}.`;
+      }
+    }
+
+    const cleanCore = this.sanitizeVisualScene(arch.corePrompt);
+    return `Create a photorealistic continuous unbroken room tour video (${framing}): Smooth handheld gimbal camera gently walking through ${arch.name}. ${cleanCore}.${sceneFlow} Spotless clean walls, neatly made bed, natural bright daylight through window, realistic lived-in Vietnamese rental apartment, calm warm ambient room acoustics. Absolutely no text, no subtitles, no logo, no watermark, pristine well-maintained interior, no CGI distortion.`;
   }
 }
 

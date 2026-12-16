@@ -39,7 +39,7 @@
       "GOOGLE_GENAI_OMNI_FLASH",
       "HYPERFRAMES_FFMPEG_CINEMATIC"
     ],
-    "default_model": "gemini-omni-1.1-flash",
+    "default_model": "gemini-omni-1.2-flash",
     "flow_url": "https://flow.google.com/",
     "aspect_ratio": "9:16",
     "resolution": {

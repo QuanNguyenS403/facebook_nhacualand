@@ -94,7 +94,8 @@ describe('M3 — Media Studio (ImageEngine, VeoVideoEngine, VideoEngine, GoogleF
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
       GOOGLE_FLOW_ENABLED: process.env.GOOGLE_FLOW_ENABLED,
       GOOGLE_VEO_ENABLED: process.env.GOOGLE_VEO_ENABLED,
-      GOOGLE_IMAGE_ENABLED: process.env.GOOGLE_IMAGE_ENABLED
+      GOOGLE_IMAGE_ENABLED: process.env.GOOGLE_IMAGE_ENABLED,
+      GEMINI_SKIP_ZERO_QUOTA_MODELS: process.env.GEMINI_SKIP_ZERO_QUOTA_MODELS
     };
     tmpDataDir = makeTempDataDir('m3');
     process.env.DATA_DIR = tmpDataDir;
@@ -103,6 +104,7 @@ describe('M3 — Media Studio (ImageEngine, VeoVideoEngine, VideoEngine, GoogleF
     process.env.GOOGLE_FLOW_ENABLED = 'false';
     process.env.GOOGLE_VEO_ENABLED = 'false';
     process.env.GOOGLE_IMAGE_ENABLED = 'false';
+    process.env.GEMINI_SKIP_ZERO_QUOTA_MODELS = 'false';
   });
 
   afterEach(() => {

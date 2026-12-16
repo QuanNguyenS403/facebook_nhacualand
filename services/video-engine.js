@@ -43,6 +43,8 @@ class VideoEngine {
     title = 'Góc phòng sáng thoáng',
     hook = 'Ánh nắng nhẹ bên khung cửa sổ',
     scenes = null,
+    timeline = null,
+    veoPrompt = null,
     callToAction = '',
     duration = parseInt(process.env.VIDEO_DEFAULT_DURATION_SECONDS || '8', 10),
     aspectRatio = process.env.VIDEO_DEFAULT_ASPECT_RATIO || '9:16',
@@ -59,15 +61,21 @@ class VideoEngine {
     assertInsideWorkspace(safeOutputPath);
     const safeFilename = path.basename(safeOutputPath);
 
-    const sceneHints = Array.isArray(scenes) && scenes.length > 0
-      ? scenes.map(s => (typeof s === 'string' ? s : (s && (s.visual || s.description || s.caption)) || '')).filter(Boolean).join(' ')
+    const effectiveScenes = Array.isArray(timeline) && timeline.length > 0
+      ? timeline
+      : (Array.isArray(scenes) && scenes.length > 0 ? scenes : null);
+    const sceneHints = effectiveScenes
+      ? effectiveScenes.map(s => (typeof s === 'string' ? s : (s && (s.visual_action || s.visual || s.description || s.caption)) || '')).filter(Boolean).join(' ')
       : '';
-    const prompt = promptArchitect.buildVeoVideoPrompt({
-      topic: `${title} ${hook} ${sceneHints}`.trim(),
-      title,
-      hook,
-      aspectRatio
-    });
+    const prompt = (veoPrompt && !promptArchitect.isLegacyPlaceholder(veoPrompt))
+      ? promptArchitect.sanitizeVisualScene(veoPrompt)
+      : promptArchitect.buildVeoVideoPrompt({
+          topic: `${title} ${hook} ${sceneHints}`.trim(),
+          title,
+          hook,
+          scenes: effectiveScenes,
+          aspectRatio
+        });
 
     console.log(`🎬 BẮT ĐẦU DỰNG VIDEO ROOM TOUR (FB REELS + IG REELS + THREADS): "${title}" (${dur}s)...`);
 
@@ -103,7 +111,8 @@ class VideoEngine {
           mode,
           customName: safeFilename.replace(/\.mp4$/i, ''),
           dryRun,
-          imagePaths
+          imagePaths,
+          scenes: effectiveScenes
         });
       }
     } catch (err) {
@@ -115,26 +124,26 @@ class VideoEngine {
     }
 
     let filePath = (result && (result.filePath || result.file_path)) || safeOutputPath;
-    let engine = (result && (result.engine || result.source_engine || result.source)) || 'HYPERFRAMES_FFMPEG';
+    let engine = (result && (result.engine || result.source_engine || result.source)) || 'HYPERFRAMES_CINEMATIC_COMPOSER';
 
     let quality = initialQualityError
       ? { passed: false, reason: initialQualityError, metrics: {} }
       : await hyperframesFFmpeg.validateMediaQuality(filePath, 'video');
     if (!quality.passed) {
-      console.warn(`⚠️ Video output chưa đạt Media Quality Gate (${quality.reason}). Kết xuất lại qua HyperframesFFmpeg với khung hình kiến trúc sạch...`);
+      console.warn(`⚠️ Video output chưa đạt Media Quality Gate (${quality.reason}). Kết xuất lại qua HyperframesFFmpeg...`);
       const f1 = await imageEngine.generateImage({
         prompt,
         aspectRatio,
         mode: 'AUTO',
         customName: `hf_qgate_1_${Date.now()}`,
-        dryRun: true
+        dryRun: Boolean(dryRun)
       });
       const f2 = await imageEngine.generateImage({
         prompt: `${prompt} natural daylight`,
         aspectRatio,
         mode: 'AUTO',
         customName: `hf_qgate_2_${Date.now() + 1}`,
-        dryRun: true
+        dryRun: Boolean(dryRun)
       });
       const fallbackFrames = [f1.filePath || f1.file_path, f2.filePath || f2.file_path];
       const composed = await hyperframesFFmpeg.composeReel({
@@ -149,6 +158,13 @@ class VideoEngine {
       quality = await hyperframesFFmpeg.validateMediaQuality(filePath, 'video');
       if (!quality.passed) {
         throw new Error(`Video quality gate failed after fallback recovery: ${quality.reason}`);
+      }
+    }
+
+    if (!dryRun) {
+      const customerGate = await hyperframesFFmpeg.verifyCustomerPublishableMedia(filePath, { type: 'video', engine });
+      if (!customerGate.passed) {
+        throw new Error(`CUSTOMER_MEDIA_QA_GATE blocked video before publication: ${customerGate.reason}`);
       }
     }
 

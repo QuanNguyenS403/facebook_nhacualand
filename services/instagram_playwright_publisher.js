@@ -19,7 +19,7 @@ const { checkPublishRateLimit, recordPublishEvent } = require('../lib/governance
 
 class InstagramPlaywrightPublisher {
   constructor() {
-    this.screenshotDir = path.resolve('D:/Facebook/data/screenshots');
+    this.screenshotDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../data'), 'screenshots');
     this.instagramUrl = 'https://www.instagram.com/';
     if (!fs.existsSync(this.screenshotDir)) {
       fs.mkdirSync(this.screenshotDir, { recursive: true });
@@ -36,24 +36,146 @@ class InstagramPlaywrightPublisher {
    */
   async verifyLoggedInHandle(page) {
     const expected = (process.env.BRAND_INSTAGRAM || 'nhacualand').toLowerCase().replace(/^@/, '');
-    await page.locator('nav a[href], a[href]').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
-    const profileHrefs = await page.locator('a[href]').evaluateAll(els =>
-      els.map(e => ({
-        href: e.getAttribute('href'),
-        text: (e.innerText || e.getAttribute('aria-label') || '').toLowerCase()
-      }))
-      .filter(x => x.href && /^\/[a-zA-Z0-9._]+\/$/.test(x.href) && !['/explore/', '/reels/', '/direct/', '/popular/'].includes(x.href))
-    ).catch(() => []);
+    const excludedPaths = [
+      '/explore/', '/reels/', '/direct/', '/popular/', '/accounts/',
+      '/about/', '/legal/', '/privacy/', '/terms/', '/directory/',
+      '/stories/', '/p/', '/reel/', '/nametag/', '/notifications/', '/activity/'
+    ];
 
-    // Href đầu tiên trên thanh điều hướng bên trái của Instagram Web chính là trang cá nhân đang đăng nhập
-    const navSelf = profileHrefs.find(x => x.text.includes('trang cá nhân') || x.text.includes('profile')) || profileHrefs[0];
-    const detectedHandle = navSelf ? navSelf.href.replace(/\//g, '').toLowerCase() : null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await page.locator('nav a[href], a[href]').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+
+      // 1. Kiểm tra trực tiếp link hoặc avatar của tài khoản kỳ vọng (@nhacualand) trên thanh điều hướng
+      const directBrandLink = await page.locator(`nav a[href="/${expected}/"], a[href="/${expected}/"]`).first()
+        .isVisible({ timeout: 1500 }).catch(() => false);
+      if (directBrandLink) {
+        return { expected, detectedHandle: expected, matched: true };
+      }
+
+      // 2. Quét các link hồ sơ hợp lệ trên thanh điều hướng (ưu tiên link có nhãn "Trang cá nhân" / "Profile" hoặc ảnh đại diện)
+      const profileHrefs = await page.locator('nav a[href], a[href]').evaluateAll((els, excluded) =>
+        els.map(e => {
+          const img = e.querySelector('img[alt]');
+          return {
+            href: e.getAttribute('href'),
+            inNav: Boolean(e.closest('nav')),
+            text: (e.innerText || e.getAttribute('aria-label') || (img ? img.getAttribute('alt') : '') || '').toLowerCase()
+          };
+        })
+        .filter(x => x.href && /^\/[a-zA-Z0-9._]+\/$/.test(x.href) && !excluded.includes(x.href.toLowerCase()))
+      , excludedPaths).catch(() => []);
+
+      const navSelf =
+        profileHrefs.find(x => x.inNav && (x.text.includes('trang cá nhân') || x.text.includes('profile') || x.text.includes(expected))) ||
+        profileHrefs.find(x => x.text.includes('trang cá nhân') || x.text.includes('profile')) ||
+        profileHrefs.find(x => x.inNav) ||
+        profileHrefs[0];
+
+      const detectedHandle = navSelf ? navSelf.href.replace(/\//g, '').toLowerCase() : null;
+      if (detectedHandle) {
+        return {
+          expected,
+          detectedHandle,
+          matched: detectedHandle === expected
+        };
+      }
+
+      if (attempt === 0) {
+        await page.waitForTimeout(1500);
+      }
+    }
+
+    // 3. Fallback: truy cập trực tiếp trang cá nhân kỳ vọng để xác minh nút "Chỉnh sửa trang cá nhân" / "Edit profile"
+    if (typeof page.goto === 'function') {
+      try {
+        await page.goto(`https://www.instagram.com/${expected}/`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.waitForTimeout(1500);
+        const editProfileVisible = await page.locator(
+          'a[href*="/accounts/edit/"], a:has-text("Chỉnh sửa trang cá nhân"), button:has-text("Chỉnh sửa trang cá nhân"), a:has-text("Edit profile"), button:has-text("Edit profile")'
+        ).first().isVisible({ timeout: 3500 }).catch(() => false);
+        if (editProfileVisible) {
+          return { expected, detectedHandle: expected, matched: true };
+        }
+      } catch {
+        // Ignore fallback navigation error and report unknown
+      }
+    }
 
     return {
       expected,
-      detectedHandle,
-      matched: detectedHandle === expected
+      detectedHandle: null,
+      matched: false
     };
+  }
+
+  /**
+   * Kiểm tra sớm phiên & Brand Asset Guard của Instagram trong Profile 38 (trước khi render media)
+   */
+  async precheckSession({ headless = process.env.PLAYWRIGHT_HEADLESS !== 'false' } = {}) {
+    const expected = (process.env.BRAND_INSTAGRAM || 'nhacualand').toLowerCase().replace(/^@/, '');
+    const sessionCtx = await playwrightManager.getContext({ headless });
+    let page = null;
+
+    try {
+      page = await playwrightManager.newPage(sessionCtx.context);
+      await page.goto(this.instagramUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.locator(
+        'svg[aria-label="Bài viết mới"], svg[aria-label="New post"], svg[aria-label="Tạo"], svg[aria-label="Create"], input[name="username"], nav a[href]'
+      ).first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
+      await this.humanDelay(800, 1400);
+
+      const isLoginPage = page.url().includes('accounts/login') ||
+        (await page.locator('input[name="username"]').count()) > 0;
+      if (isLoginPage) {
+        return {
+          ok: false,
+          loggedIn: false,
+          matched: false,
+          expected,
+          detectedHandle: null,
+          sessionExpired: true,
+          blockedByBrandAssetGuard: false,
+          remedyCommand: 'npm run social:session',
+          reason: `Instagram chưa đăng nhập trong Profile 38. Chạy "npm run social:session" để đăng nhập @${expected}.`
+        };
+      }
+
+      const notNowBtn = page.locator('button:has-text("Lúc khác"), button:has-text("Not Now")').first();
+      if (await notNowBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await notNowBtn.click().catch(() => {});
+        await this.humanDelay(400, 800);
+      }
+
+      const handleCheck = await this.verifyLoggedInHandle(page);
+      if (process.env.STRICT_BRAND_ASSET_GUARD !== 'false' && !handleCheck.matched) {
+        return {
+          ok: false,
+          loggedIn: true,
+          matched: false,
+          expected: handleCheck.expected,
+          detectedHandle: handleCheck.detectedHandle,
+          sessionExpired: false,
+          blockedByBrandAssetGuard: true,
+          remedyCommand: 'npm run social:session',
+          reason: `Brand Asset Guard: Instagram đang đăng nhập "@${handleCheck.detectedHandle || 'unknown'}", khác với "@${handleCheck.expected}". Chạy "npm run social:session" để chuyển đúng tài khoản @${handleCheck.expected}.`
+        };
+      }
+
+      return {
+        ok: true,
+        loggedIn: true,
+        matched: handleCheck.matched,
+        expected: handleCheck.expected,
+        detectedHandle: handleCheck.detectedHandle,
+        sessionExpired: false,
+        blockedByBrandAssetGuard: false,
+        remedyCommand: null,
+        reason: null
+      };
+    } finally {
+      if (page) await page.close().catch(() => {});
+      await playwrightManager.closeContext(sessionCtx);
+    }
   }
 
   async publish({
@@ -117,7 +239,12 @@ class InstagramPlaywrightPublisher {
         (await page.locator('input[name="username"]').count()) > 0;
       if (isLoginPage) {
         await page.screenshot({ path: proofScreenshot }).catch(() => {});
-        throw new Error('Instagram chưa đăng nhập trong Profile 38. Chạy "npm run social:session" 1 lần để đăng nhập @nhacualand.');
+        results.proofScreenshot = proofScreenshot;
+        results.sessionExpired = true;
+        results.remedyCommand = 'npm run social:session';
+        results.error = 'Phiên Instagram (@nhacualand) trong Profile 38 đã hết hạn hoặc chưa đăng nhập. Chạy "npm run social:session" để gia hạn phiên.';
+        console.warn(`⚠️ [INSTAGRAM] ${results.error}`);
+        return results;
       }
 
       // Đóng popup thông báo nếu xuất hiện
@@ -135,7 +262,8 @@ class InstagramPlaywrightPublisher {
           results.proofScreenshot = proofScreenshot;
           results.blockedByBrandAssetGuard = true;
           results.detectedHandle = handleCheck.detectedHandle;
-          results.reason = `Brand Asset Guard: Instagram đang đăng nhập tài khoản "@${handleCheck.detectedHandle || 'unknown'}", khác với "@${handleCheck.expected}". Đã chặn tự động để bảo vệ cô lập thương hiệu.`;
+          results.remedyCommand = 'npm run social:session';
+          results.reason = `Brand Asset Guard: Instagram đang đăng nhập tài khoản "@${handleCheck.detectedHandle || 'unknown'}", khác với "@${handleCheck.expected}". Đã chặn tự động để bảo vệ cô lập thương hiệu. Chạy "npm run social:session" để đăng nhập lại @${handleCheck.expected}.`;
           console.warn(`🛡️ ${results.reason}`);
           return results;
         }
@@ -175,6 +303,26 @@ class InstagramPlaywrightPublisher {
       if (await okReelModal.isVisible({ timeout: 4000 }).catch(() => false)) {
         await okReelModal.click().catch(() => {});
         await this.humanDelay(1200, 1800);
+      }
+
+      // 3.5. Chọn tỉ lệ gốc / 9:16 để không bị Instagram cắt vuông 1:1 đối với Reels 9:16 hoặc ảnh 3:4
+      try {
+        const cropBtn = page.locator(
+          'div[role="dialog"] button:has(svg[aria-label="Chọn kích thước cắt"]), div[role="dialog"] button:has(svg[aria-label="Select crop"]), svg[aria-label="Chọn kích thước cắt"], svg[aria-label="Select crop"]'
+        ).first();
+        if (await cropBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+          await cropBtn.click().catch(() => {});
+          await this.humanDelay(600, 1000);
+          const originalRatio = page.locator('div[role="dialog"] button, div[role="dialog"] [role="button"]')
+            .filter({ hasText: /^(Gốc|Original|9:16)$/i })
+            .first();
+          if (await originalRatio.isVisible({ timeout: 2000 }).catch(() => false)) {
+            await originalRatio.click().catch(() => {});
+            await this.humanDelay(600, 1000);
+          }
+        }
+      } catch {
+        // Không bắt buộc nếu giao diện không hiển thị nút cắt
       }
 
       // 4. Qua bước Cắt (Next / Tiếp lần 1) & Bộ lọc / Ảnh bìa (Next / Tiếp lần 2)
@@ -223,20 +371,55 @@ class InstagramPlaywrightPublisher {
       if (await shareBtn.isVisible({ timeout: 6000 }).catch(() => false)) {
         await shareBtn.click();
         console.log('   -> ⏳ Đã bấm Chia sẻ, đang đợi Instagram xử lý hoàn tất...');
-        for (let waitSec = 0; waitSec < 25; waitSec++) {
+        const isVideoUpload = /\.mp4$/i.test(mediaPath) || contentType === 'reel';
+        const maxShareLoops = isVideoUpload ? 45 : 25;
+        let sharedConfirmed = false;
+        for (let waitSec = 0; waitSec < maxShareLoops; waitSec++) {
           await page.waitForTimeout(1500);
           const dialogText = await page.locator('div[role="dialog"]').first().innerText().catch(() => '');
           if (/Đã chia sẻ|has been shared|shared your/i.test(dialogText)) {
             console.log('   -> ✅ INSTAGRAM XÁC NHẬN: ĐÃ CHIA SẺ THÀNH CÔNG!');
+            sharedConfirmed = true;
             break;
           }
         }
         await this.humanDelay(2000, 3000);
+        if (!sharedConfirmed) {
+          await page.screenshot({ path: proofScreenshot, fullPage: false }).catch(() => {});
+          results.success = false;
+          results.status = 'UNKNOWN';
+          results.requiresReconcile = true;
+          results.proofScreenshot = proofScreenshot;
+          results.error = 'Chưa thấy xác nhận chia sẻ từ Instagram sau thời gian chờ (UNKNOWN).';
+          return results;
+        }
       } else {
         throw new Error('Không tìm thấy nút Chia sẻ/Share trên hộp thoại Instagram.');
       }
 
       await page.screenshot({ path: proofScreenshot, fullPage: false });
+
+      const permalink = await page.evaluate(() => {
+        const anchors = Array.from(document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]'));
+        for (const a of anchors) {
+          if (a && a.href && /^https?:\/\//i.test(a.href)) return a.href;
+        }
+        if (/\/(p|reel)\//i.test(window.location.href)) return window.location.href;
+        return null;
+      }).catch(() => null);
+
+      const postIdMatch = permalink ? permalink.match(/\/(?:p|reel)\/([^/?#]+)/i) : null;
+      const postId = postIdMatch ? postIdMatch[1] : null;
+
+      if (!permalink && !postId) {
+        results.success = false;
+        results.status = 'UNKNOWN';
+        results.requiresReconcile = true;
+        results.proofScreenshot = proofScreenshot;
+        results.error = 'Instagram đã bấm Chia sẻ nhưng chưa lấy được permalink/post ID xác minh (UNKNOWN).';
+        return results;
+      }
+
       recordPublishEvent({
         platform: 'instagram',
         contentType,
@@ -248,6 +431,9 @@ class InstagramPlaywrightPublisher {
       });
 
       results.success = true;
+      results.status = 'VERIFIED';
+      results.postId = postId;
+      results.permalink = permalink;
       results.proofScreenshot = proofScreenshot;
       return results;
     } catch (err) {

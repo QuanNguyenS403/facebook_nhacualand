@@ -253,23 +253,53 @@ async function runMultiAgentRoundtable({
     gov.allowed && utility.ok ? 'Đủ điều kiện dựng Media' : (fallbackUsed ? 'FALLBACK_EDUCATION_BRIEF' : 'Cần sửa copy trước khi dựng')
   );
 
-  // Phase 5: MediaDirector
+  // Phase 5: MediaDirector (Customer-Focused Video Storyboard & Visual QA Mandate)
   const mediaType = isVideo ? 'video' : 'image';
+  const rawTimeline = (generatedCopy.script && Array.isArray(generatedCopy.script.timeline) && generatedCopy.script.timeline.length > 0)
+    ? generatedCopy.script.timeline
+    : [
+        {
+          start_sec: 0,
+          end_sec: 3,
+          visual_action: `Wide vertical 9:16 doorway reveal into a clean bright Vietnamese rental room matching "${topic}", natural morning daylight through open window`,
+          customer_check_point: 'Kiểm tra độ sáng tự nhiên khi tắt đèn ban ngày'
+        },
+        {
+          start_sec: 3,
+          end_sec: 6,
+          visual_action: `Smooth gimbal glide across tidy functional storage, desk and clean living layout (${patternMechanic})`,
+          customer_check_point: 'Quan sát bố cục tiện nghi và lối đi thực tế'
+        },
+        {
+          start_sec: 6,
+          end_sec: 9,
+          visual_action: 'Slow calming close-up of spotless walls, neatly made bed and airy window corner',
+          customer_check_point: 'Kiểm tra độ sạch thoáng và cảm giác nghỉ ngơi'
+        }
+      ];
   const mediaSpec = isVideo
     ? {
         mediaType: 'video',
         aspectRatio: '9:16',
-        timeline: (generatedCopy.script && generatedCopy.script.timeline) || []
+        timeline: rawTimeline,
+        storyboard: rawTimeline,
+        veoPrompt: (generatedCopy.script && generatedCopy.script.veo_prompt) || generatedCopy.video_prompt || null,
+        spaceArchetypeId: generatedCopy.space_archetype_id || slot.space_archetype_id || null,
+        allowSyntheticPlaceholderPublish: false
       }
     : {
         mediaType: 'image',
-        aspectRatio: '3:4'
+        aspectRatio: '3:4',
+        spaceArchetypeId: generatedCopy.space_archetype_id || slot.space_archetype_id || null,
+        allowSyntheticPlaceholderPublish: false
       };
   pushPhase(
     'MediaDirector',
-    `Xác nhận định dạng ${mediaType} (${mediaSpec.aspectRatio})`,
-    [format],
-    'Sẵn sàng xuất bản theo tài khoản'
+    isVideo
+      ? `Chốt storyboard Room Tour ${rawTimeline.length} nhịp (${mediaSpec.aspectRatio}) & khóa cổng QA cấm placeholder`
+      : `Xác nhận định dạng ${mediaType} (${mediaSpec.aspectRatio}) & khóa cổng QA cấm placeholder`,
+    [format, mediaSpec.spaceArchetypeId || 'auto_archetype'],
+    'Đủ chuẩn sản xuất hướng khách hàng'
   );
 
   // Phase 6: PublisherCoordinator

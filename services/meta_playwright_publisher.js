@@ -19,7 +19,7 @@ const { checkPublishRateLimit, recordPublishEvent } = require('../lib/governance
 
 class MetaPlaywrightPublisher {
   constructor() {
-    this.screenshotDir = path.resolve('D:/Facebook/data/screenshots');
+    this.screenshotDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../data'), 'screenshots');
     if (!fs.existsSync(this.screenshotDir)) {
       fs.mkdirSync(this.screenshotDir, { recursive: true });
     }
@@ -218,7 +218,13 @@ class MetaPlaywrightPublisher {
     await this.humanDelay(3500, 5000);
 
     if (page.url().includes('login') || (await page.locator('input[name="email"], #email').first().isVisible({ timeout: 1500 }).catch(() => false))) {
-      throw new Error('Phiên Facebook trong trình duyệt chưa đăng nhập. Chạy "npm run social:session" 1 lần để lưu phiên.');
+      return {
+        success: false,
+        platform: 'facebook',
+        sessionExpired: true,
+        remedyCommand: 'npm run social:session',
+        error: 'Phiên Facebook trong Profile 38 đã hết hạn hoặc chưa đăng nhập. Chạy "npm run social:session" để gia hạn phiên.'
+      };
     }
 
     const warningDetected = await this.detectMetaWarnings(page);
@@ -321,10 +327,38 @@ class MetaPlaywrightPublisher {
 
     await this.humanDelay(800, 1400);
     await postBtn.click();
-    console.log('   -> ✅ ĐÃ XUẤT BẢN BÀI VIẾT LÊN FANPAGE NHÀ CỬA LAND (FB PAGE DIRECT)!');
+    console.log('   -> ⏳ Đã bấm Đăng, đang đợi xác nhận permalink/post ID từ Fanpage...');
     await this.humanDelay(6500, 9000);
 
     await page.screenshot({ path: proofScreenshot, fullPage: false });
+
+    const permalink = await page.evaluate(() => {
+      const anchors = Array.from(document.querySelectorAll('a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid="], a[href*="/reel/"]'));
+      for (const a of anchors) {
+        if (a && a.href && /^https?:\/\//i.test(a.href)) return a.href;
+      }
+      if (/\/(posts|permalink|reel)\//i.test(window.location.href)) return window.location.href;
+      return null;
+    }).catch(() => null);
+
+    const postIdMatch = permalink ? permalink.match(/(?:posts|permalink|reel|story_fbid=)\/?(\d+)/i) : null;
+    const postId = postIdMatch ? postIdMatch[1] : null;
+
+    if (!permalink && !postId) {
+      return {
+        success: false,
+        status: 'UNKNOWN',
+        requiresReconcile: true,
+        platform: 'facebook',
+        engine: 'PLAYWRIGHT_FB_PAGE_DIRECT',
+        contentType,
+        crossPostedInstagram: false,
+        proofScreenshot,
+        error: 'Đã bấm Đăng nhưng chưa lấy được post ID hoặc permalink xác minh (UNKNOWN).',
+        timestamp: new Date().toISOString()
+      };
+    }
+
     recordPublishEvent({
       platform: 'facebook',
       contentType,
@@ -337,6 +371,9 @@ class MetaPlaywrightPublisher {
 
     return {
       success: true,
+      status: 'VERIFIED',
+      postId,
+      permalink,
       platform: 'facebook',
       engine: 'PLAYWRIGHT_FB_PAGE_DIRECT',
       contentType,
@@ -394,7 +431,12 @@ class MetaPlaywrightPublisher {
 
       if (readyState.status === 'login') {
         await page.screenshot({ path: proofScreenshot }).catch(() => {});
-        throw new Error('Phiên Facebook trong trình duyệt chưa đăng nhập. Chạy "npm run social:session" 1 lần để lưu phiên.');
+        results.proofScreenshot = proofScreenshot;
+        results.sessionExpired = true;
+        results.remedyCommand = 'npm run social:session';
+        results.error = 'Phiên Facebook trong Profile 38 đã hết hạn hoặc chưa đăng nhập. Chạy "npm run social:session" để gia hạn phiên.';
+        console.warn(`⚠️ [FACEBOOK] ${results.error}`);
+        return results;
       }
 
       if (readyState.status === 'warning') {
@@ -415,10 +457,11 @@ class MetaPlaywrightPublisher {
       }
 
       // Kiểm tra Brand Asset Guard để đảm bảo cô lập thương hiệu Nhà Của Land 100%
+      const isVideoMedia = Boolean(mediaPath && /\.mp4$/i.test(mediaPath));
       let crossPostedInstagram = false;
       if (process.env.STRICT_BRAND_ASSET_GUARD !== 'false') {
         const assetCheck = await this.ensureTargetFanpageSelected(page, {
-          allowBrandInstagramCrosspost: Boolean(allowInstagramCrosspost && mediaPath && fs.existsSync(mediaPath))
+          allowBrandInstagramCrosspost: Boolean(!isVideoMedia && allowInstagramCrosspost && mediaPath && fs.existsSync(mediaPath))
         });
         if (!assetCheck.matched) {
           console.warn('⚠️ Không xác nhận được Fanpage trên Meta Business Suite Composer. Thử Fallback đăng trực tiếp qua Fanpage...');
@@ -508,10 +551,32 @@ class MetaPlaywrightPublisher {
       }
 
       console.log('4️⃣  Kích hoạt nút Xuất bản (Đăng / Publish)...');
-      const publishBtn = page.getByRole('button', { name: /^(Đăng|Publish)$/i }).last();
+      const maxWaitSteps = isVideoMedia ? 45 : 15;
+
+      // Nếu Meta Business Suite mở luồng wizard Reels ("Tiếp" / "Next"), bấm qua tối đa 2 bước
+      if (isVideoMedia) {
+        for (let wizStep = 0; wizStep < 2; wizStep++) {
+          const directPub = page.getByRole('button', { name: /^(Đăng|Publish|Chia sẻ|Share)$/i }).last();
+          if (await directPub.isVisible({ timeout: 1500 }).catch(() => false)) break;
+          const nextWizBtn = page.getByRole('button', { name: /^(Tiếp|Next)$/i }).last();
+          if (await nextWizBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+            for (let w = 0; w < 20; w++) {
+              const dis = await nextWizBtn.getAttribute('aria-disabled').catch(() => null);
+              if (dis !== 'true' && (await nextWizBtn.isEnabled().catch(() => false))) break;
+              await page.waitForTimeout(1000);
+            }
+            await nextWizBtn.click().catch(() => {});
+            await this.humanDelay(1800, 2600);
+          } else {
+            break;
+          }
+        }
+      }
+
+      const publishBtn = page.getByRole('button', { name: /^(Đăng|Publish|Chia sẻ|Share)$/i }).last();
 
       // Đợi Meta Business Suite xử lý xong ảnh/video để nút Đăng chuyển sang trạng thái bật (enabled)
-      for (let waitStep = 0; waitStep < 15; waitStep++) {
+      for (let waitStep = 0; waitStep < maxWaitSteps; waitStep++) {
         const disabledAttr = await publishBtn.getAttribute('aria-disabled').catch(() => null);
         const isDisabled = disabledAttr === 'true' || !(await publishBtn.isEnabled().catch(() => false));
         if (!isDisabled) break;
@@ -522,7 +587,7 @@ class MetaPlaywrightPublisher {
         await this.humanDelay(900, 1600);
         await publishBtn.click();
         console.log('   -> ✅ ĐÃ XUẤT BẢN BÀI VIẾT LÊN FANPAGE NHÀ CỬA LAND!');
-        await this.humanDelay(6500, 9000);
+        await this.humanDelay(isVideoMedia ? 9000 : 6500, isVideoMedia ? 13000 : 9000);
       } else {
         throw new Error('Không tìm thấy nút Đăng/Publish khả dụng trên Composer.');
       }

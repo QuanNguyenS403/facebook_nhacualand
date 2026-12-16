@@ -31,14 +31,12 @@
     "hyperframes_skills"
   ],
   "browser": {
-    "user_data_dir": "D:/Facebook/data/browser_profile",
-    "profile_directory": "Profile 38",
-    "headless": true,
-    "prefer_cdp": true,
-    "cdp_port": 9222
+    "mode": "antigravity_browser_pane",
+    "headless": false,
+    "prefer_cdp": false
   },
   "graph_api": {
-    "version": "v21.0",
+    "version": "v25.0",
     "deprecation_date": "2027-01-21",
     "threads_version": "v1.0",
     "rate_limit_cooldown_ms": 1000

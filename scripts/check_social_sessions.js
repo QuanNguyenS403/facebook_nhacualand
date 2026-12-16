@@ -68,15 +68,31 @@ async function checkSessions() {
     const thMatched = activeThHandle === expectedTh;
     console.log(`4. Threads (threads.com):     ${thMatched ? `✅ ĐÃ KẾT NỐI (@${expectedTh})` : 'ℹ️ Chờ đăng nhập @' + expectedTh}`);
 
+    const summary = { tokenStatus, flowReady, fbReady, hasNhacualandPage, igReady, igMatched, activeIgHandle, thMatched, activeThHandle };
+    const needsRelogin = [];
+    if (!flowReady) needsRelogin.push('Google Flow');
+    if (!fbReady) needsRelogin.push('Facebook');
+    if (!igReady || !igMatched) needsRelogin.push(`Instagram (@${expectedIg}${activeIgHandle ? `, hiện tại: @${activeIgHandle}` : ''})`);
+    if (!thMatched) needsRelogin.push(`Threads (@${expectedTh})`);
+
+    if (needsRelogin.length > 0) {
+      console.log(`\n⚠️ Kênh cần gia hạn phiên / chuyển đúng tài khoản: ${needsRelogin.join(', ')}`);
+      console.log('👉 Chạy lệnh sau để mở Profile 38 và đăng nhập lại: npm run social:session');
+    }
+
     console.log('\n================================================================');
-    return { tokenStatus, flowReady, fbReady, hasNhacualandPage, igReady, igMatched, thMatched };
+    return summary;
   } finally {
     await page.close().catch(() => { });
     await playwrightManager.closeContext(sessionCtx);
   }
 }
 
-checkSessions().catch(err => {
-  console.error('Lỗi kiểm tra phiên:', err.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  checkSessions().catch(err => {
+    console.error('Lỗi kiểm tra phiên:', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { checkSessions };

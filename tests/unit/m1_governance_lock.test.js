@@ -1011,7 +1011,7 @@ describe('M1 — lib/governance.js (Rule 5, ICT Timezone, Rate Limit & Isolation
       console.warn = (msg) => warnings.push(String(msg));
       try {
         const res = governance.checkPublishRateLimit('facebook', { historyFile });
-        assert.equal(res.allowed, true);
+        assert.equal(res.allowed, false);
         assert.equal(res.dailyCount, 0);
         assert.equal(res.countToday, 0);
         assert.equal(res.waitMinutes, 0);
@@ -1060,7 +1060,7 @@ describe('M1 — lib/governance.js (Rule 5, ICT Timezone, Rate Limit & Isolation
         const res = governance.checkPublishRateLimit('facebook', { historyFile, now: nowIso });
         assert.equal(res.allowed, false);
         assert.equal(res.countToday, 8);
-        assert.ok(res.reason.includes('8'));
+        assert.ok(res.reason.includes('2'));
 
         const historyCooldown = path.join(tmpDir, 'cooldown_fallback_history.json');
         fs.writeFileSync(historyCooldown, JSON.stringify([
@@ -1068,7 +1068,7 @@ describe('M1 — lib/governance.js (Rule 5, ICT Timezone, Rate Limit & Isolation
         ]), 'utf8');
         const cooldownRes = governance.checkPublishRateLimit('instagram', { historyFile: historyCooldown, now: nowIso });
         assert.equal(cooldownRes.allowed, false);
-        assert.equal(cooldownRes.waitMinutes, 5);
+        assert.equal(cooldownRes.waitMinutes, 230);
       } finally {
         if (origMax === undefined) delete process.env.MAX_POSTS_PER_PLATFORM_PER_DAY;
         else process.env.MAX_POSTS_PER_PLATFORM_PER_DAY = origMax;

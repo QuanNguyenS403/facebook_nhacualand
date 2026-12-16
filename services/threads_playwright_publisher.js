@@ -18,7 +18,7 @@ const { checkPublishRateLimit, recordPublishEvent } = require('../lib/governance
 
 class ThreadsPlaywrightPublisher {
   constructor() {
-    this.screenshotDir = path.resolve('D:/Facebook/data/screenshots');
+    this.screenshotDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../data'), 'screenshots');
     this.threadsUrl = 'https://www.threads.com/';
     if (!fs.existsSync(this.screenshotDir)) {
       fs.mkdirSync(this.screenshotDir, { recursive: true });
@@ -107,8 +107,10 @@ class ThreadsPlaywrightPublisher {
       if (loginBtnVisible && !hasComposeTrigger) {
         await page.screenshot({ path: proofScreenshot }).catch(() => {});
         results.proofScreenshot = proofScreenshot;
-        results.error = 'Phiên Threads (@nhacualand) chưa đăng nhập trong Profile 38. Chạy "npm run social:session" 1 lần để lưu phiên.';
-        console.warn(`⚠️ ${results.error}`);
+        results.sessionExpired = true;
+        results.remedyCommand = 'npm run social:session';
+        results.error = 'Phiên Threads (@nhacualand) trong Profile 38 đã hết hạn hoặc chưa đăng nhập. Chạy "npm run social:session" để gia hạn phiên.';
+        console.warn(`⚠️ [THREADS] ${results.error}`);
         return results;
       }
 
@@ -232,7 +234,13 @@ class ThreadsPlaywrightPublisher {
           }
         }
         if (!confirmed) {
-          await this.humanDelay(5000, 7000);
+          await page.screenshot({ path: proofScreenshot, fullPage: false }).catch(() => {});
+          results.success = false;
+          results.status = 'UNKNOWN';
+          results.requiresReconcile = true;
+          results.proofScreenshot = proofScreenshot;
+          results.error = 'Chưa thấy xác nhận "Đã đăng/Posted" từ Threads (UNKNOWN).';
+          return results;
         } else {
           await this.humanDelay(1500, 2500);
         }
@@ -241,6 +249,28 @@ class ThreadsPlaywrightPublisher {
       }
 
       await page.screenshot({ path: proofScreenshot, fullPage: false });
+
+      const permalink = await page.evaluate(() => {
+        const anchors = Array.from(document.querySelectorAll('a[href*="/post/"]'));
+        for (const a of anchors) {
+          if (a && a.href && /^https?:\/\//i.test(a.href)) return a.href;
+        }
+        if (/\/post\//i.test(window.location.href)) return window.location.href;
+        return null;
+      }).catch(() => null);
+
+      const postIdMatch = permalink ? permalink.match(/\/post\/([^/?#]+)/i) : null;
+      const postId = postIdMatch ? postIdMatch[1] : null;
+
+      if (!permalink && !postId) {
+        results.success = false;
+        results.status = 'UNKNOWN';
+        results.requiresReconcile = true;
+        results.proofScreenshot = proofScreenshot;
+        results.error = 'Threads đã bấm Đăng nhưng chưa lấy được permalink/post ID xác minh (UNKNOWN).';
+        return results;
+      }
+
       recordPublishEvent({
         platform: 'threads',
         contentType: mediaPath ? 'media' : 'text',
@@ -252,6 +282,9 @@ class ThreadsPlaywrightPublisher {
       });
 
       results.success = true;
+      results.status = 'VERIFIED';
+      results.postId = postId;
+      results.permalink = permalink;
       results.proofScreenshot = proofScreenshot;
       return results;
     } catch (err) {
