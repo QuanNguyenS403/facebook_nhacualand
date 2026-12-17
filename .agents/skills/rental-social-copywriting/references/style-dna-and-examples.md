@@ -1,8 +1,17 @@
 # DNA Giọng văn & 3 Bài mẫu Chuẩn
 
-## 1. Toàn văn 3 bài mẫu gốc
+## 1. Toàn văn Các Bài Mẫu Chuẩn
 
-### Bài 1 — Kiểu Thân thiện / Dễ thương / Khan hiếm (HSSV, SV mới ra trường, người đi làm)
+### Mẫu Chuẩn Số 1 — Ngắn gọn, Không lộ thông tin (ƯU TIÊN HÀNG ĐẦU cho mọi phòng)
+> 📢 STUDIO full nội thất
+> 1 PHÒNG CUỐI CÙNG
+> 💸 Chỉ 4trx ( x siêu nhỏ )
+> 📍DUY NHẤT TẠI ngõ 394/16/33 Mỹ Đình
+> Liên hệ xem phòng: 0988096608 (dép lào Ms.Linh)
+
+*(Nguyên tắc bắt buộc của Mẫu 1: Ngắn gọn 4–5 dòng; tuyệt đối KHÔNG dùng chữ `"Cho thuê"` ở hook mở đầu; KHÔNG ghi số nhà/số phòng cụ thể; KHÔNG liệt kê chi tiết điện/nước/dịch vụ/cọc để giữ tự nhiên và kéo khách nhắn Zalo hỏi chi tiết.)*
+
+### Bài 1 — Kiểu Thân thiện / Dễ thương / Khan hiếm (tham khảo bổ sung)
 > 📢 STUDIO ĐẸP GIÁ RẺ 
 >  Nhà bà chị còn DUY NHẤT 2 PHÒNG để lại giá yêu thương cho các bé hssv, sv mới ra trường đi làm ở Ba Đình nè 
 > 💌🛁 Phòng mới, ban công thoáng, sạch đẹp, full nội thất như vid

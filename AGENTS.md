@@ -40,11 +40,11 @@ Thay thế `AGENTS.legacy.md`. Khi tài liệu khác (cẩm nang, `SKILL.md` cũ
 
 ## 6. Quy chuẩn bài đăng Sale Phòng Cho Thuê
 - **Nguồn dữ liệu**: Chỉ viết từ thông tin phòng, hình ảnh và video do chủ sở hữu cung cấp; tuyệt đối không bịa thông số.
-- **Giọng văn & nội dung**: Chân thật, ngắn gọn, đầy đủ thông tin (địa chỉ/điểm mốc, giá, điện/nước/dịch vụ, chỗ để xe, tình trạng phòng), giọng văn như người thật theo skill `rental-social-copywriting`.
-- **Số điện thoại liên hệ xuyên suốt**: Bắt buộc dùng **`0988096608`** cho mọi bài đăng phòng cho thuê.
+- **Giọng văn & nội dung**: Ngắn gọn, tự nhiên, không quá chi tiết và **không lộ thông tin** (không ghi số nhà/số phòng cụ thể, không liệt kê bảng giá điện/nước/dịch vụ/cọc). Chỉ nêu: loại hình + tình trạng khan hiếm (`1 PHÒNG CUỐI CÙNG`) + giá mềm hóa (`Chỉ 4trx ( x siêu nhỏ )`) + khu vực/ngõ + CTA theo skill `rental-social-copywriting`. **Tuyệt đối không dùng chữ `"Cho thuê"` ở hook mở đầu**.
+- **Số điện thoại liên hệ xuyên suốt**: Bắt buộc dùng **`0988096608`** (kèm `dép lào Ms.Linh` hoặc theo mẫu chuẩn) cho mọi bài đăng phòng cho thuê.
 - **Media đi kèm**: Bắt buộc đăng **đầy đủ toàn bộ ảnh và video** do chủ cung cấp, không được thiếu.
 - **Ranh giới kênh & KPI mỗi phòng**:
-  - **Facebook**: Chỉ đăng lên **các hội nhóm liên quan** tìm/cho thuê phòng (tối thiểu **20 nhóm/phòng**); **cấm đăng lên trang cá nhân Facebook**.
+  - **Facebook**: Chỉ đăng lên **các hội nhóm liên quan** tìm/cho thuê phòng (đủ **20 nhóm/phòng**) bằng tính năng đăng chéo **`+ Thêm nhóm`**; **nghiêm cấm đăng chay từng nhóm 1** và **cấm đăng lên trang cá nhân Facebook**.
   - **Threads**: Đăng **đúng 1 lần trên trang cá nhân (`@nhacualand`)** với nội dung caption, ảnh và video giống hệt Facebook.
   - **Instagram**: Không sử dụng.
 

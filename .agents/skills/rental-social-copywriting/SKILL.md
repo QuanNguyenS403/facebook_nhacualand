@@ -19,15 +19,20 @@ description: >-
 - **Instagram**: **KHÔNG** sản xuất nội dung cho Instagram, **KHÔNG** đăng lên Instagram.
 
 ## 3. Quy trình thực hiện khi nhận thông tin phòng + hình ảnh
-1. **Đọc kỹ dữ liệu đầu vào**:
-   - Trích xuất loại hình (studio, 1N1K, trọ giá rẻ, CHDV, mặt bằng), khu vực/điểm mốc (gần trường, trung tâm thương mại, ngõ ô tô...), diện tích, nội thất, ưu điểm nổi bật (ban công, giờ giấc tự do, mới 100%, chi tiết thấy trong hình ảnh/video gửi kèm), giá thuê, số lượng phòng trống và SĐT/Zalo liên hệ (mặc định `0988096608` nếu người dùng không đổi).
-2. **Không bịa đặt thông số**:
-   - Chỉ mô tả đúng những gì có trong thông tin và hình ảnh/video người dùng cung cấp.
-   - Thiếu thông số nào thì giữ tự nhiên theo thông tin hiện có hoặc hỏi lại ngắn gọn nếu thực sự cần, tuyệt đối không tự chế tiện ích không có thật.
-3. **Chọn phong cách & Xuất bộ bài đăng cho 2 kênh**:
-   - **Facebook Groups**: Chọn 1–2 biến thể phù hợp nhất với loại phòng và tệp khách (Kiểu 1: Thân thiện/Khan hiếm; Kiểu 2: Trực diện/Gấp; Kiểu 3: Storytelling/Phản biện ngược), lồng ghép tự nhiên bộ từ khóa tìm kiếm (`cho thuê`, `thuê phòng`, `trọ sinh viên`, `phòng trọ giá rẻ`, `CHDV`, `chung cư mini`...).
-   - **Threads cá nhân**: Viết phiên bản ngắn gọn, tự nhiên, bắt mắt, ưu tiên câu mở hook đời thường/phản biện để tạo tương tác.
+1. **Đọc kỹ & Lọc dữ liệu đầu vào (Không lộ thông tin)**:
+   - Chỉ trích xuất **5 yếu tố cốt lõi** để đưa lên bài viết:
+     1. **Loại hình + điểm nhấn ngắn** (VD: `📢 STUDIO full nội thất`).
+     2. **Độ khan hiếm** (VD: `1 PHÒNG CUỐI CÙNG`).
+     3. **Giá mềm hóa** (VD: `💸 Chỉ 4trx ( x siêu nhỏ )` — không ghi giá chốt cứng kèm chi tiết dịch vụ).
+     4. **Khu vực / tên ngõ / điểm mốc** (VD: `📍DUY NHẤT TẠI ngõ 394/16/33 Mỹ Đình` — **KHÔNG ghi số nhà, số phòng cụ thể**).
+     5. **CTA** (VD: `Liên hệ xem phòng: 0988096608 (dép lào Ms.Linh)`).
+   - **KHÔNG** liệt kê chi tiết điện, nước, mạng, phí dịch vụ, phí xe điện, tiền cọc hay danh sách nội thất dài dòng; giữ độ ngắn gọn để khách chủ động nhắn Zalo/gọi hỏi chi tiết.
+2. **Không bịa đặt & Cấm từ gây e ngại**:
+   - Chỉ viết đúng sự thật từ dữ liệu chủ cung cấp, không tự chế tiện ích.
+   - **Tuyệt đối KHÔNG dùng chữ `"Cho thuê"` ở hook mở đầu** (gây e ngại cho người thuê và mất tự nhiên).
+3. **Xuất 1 bộ caption thống nhất cho cả 2 kênh**:
+   - Nhờ cấu trúc ngắn gọn (~150–250 ký tự), sử dụng **nguyên văn 1 bản caption duy nhất** cho cả **Facebook Groups** và **Threads cá nhân (`@nhacualand`)** (đảm bảo luôn nằm gọn trong giới hạn 500 ký tự của Threads).
 4. **Kiểm tra chất lượng trước khi trả kết quả**:
-   - Giọng văn mộc mạc, thật thà, có điểm nhấn IN HOA đúng chỗ, không sáo rỗng kiểu văn mẫu BĐS.
-   - Đủ thông tin chốt khách: Loại hình + Vị trí + Điểm mạnh + Giá + Số lượng còn lại (nếu có) + CTA (SĐT / `dép lào` / `zl`).
+   - Ngắn gọn (4–5 dòng), giọng văn thật, có điểm nhấn IN HOA đúng chỗ, không văn mẫu BĐS sáo rỗng.
+   - Không có chữ `"Cho thuê"` ở hook mở đầu; không lộ số nhà/số phòng/bảng giá dịch vụ.
    - Không tạo nội dung cho Instagram.

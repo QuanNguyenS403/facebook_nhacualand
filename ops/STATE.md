@@ -1,11 +1,18 @@
 # Trạng thái bàn giao
-Cập nhật: 2026-12-16 20:56 (+07:00)
-Giai đoạn: Sẵn sàng vận hành **Quy trình Sale Phòng Cho Thuê** (`rental-sale-workflow`) qua **External Browser ngay bên cạnh khung chat** (Browser Pane). Đã loại bỏ hoàn toàn Meta Developer API, Chrome Profile 38 và Quy trình 2 cũ.
+Cập nhật: 2026-12-17 17:15 (+07:00)
+Giai đoạn: **HOÀN TẤT** Quy trình Sale Phòng Cho Thuê (`rental-sale-workflow`) cho **Phòng Studio 401 — Nhà số 7A ngõ 394/16/33 Mỹ Đình (4tr/tháng, đóng 1 cọc 1, SĐT 0988096608)**.
+
 Đã xong:
-- Cập nhật [AGENTS.md](file:///d:/Facebook/AGENTS.md) (Mục 6 & 7) và [DECISIONS.md](file:///d:/Facebook/ops/DECISIONS.md) (Mục #1 & #3) sang quy chuẩn Sale Phòng Cho Thuê (SĐT `0988096608`, KPI ≥ 20 nhóm Facebook + 1 bài Threads cá nhân, cấm đăng trang cá nhân FB).
-- Tạo skill mới [SKILL.md](file:///d:/Facebook/.agents/skills/rental-sale-workflow/SKILL.md), đồng bộ [SKILL.md](file:///d:/Facebook/.agents/skills/rental-social-copywriting/SKILL.md) và [SKILL.md](file:///d:/Facebook/.agents/skills/external-browser-ops/SKILL.md).
-- Xóa bỏ skill Quy trình 2 cũ (`daily-cycle`, `council-debate`) và toàn bộ cơ sở dữ liệu/tệp dữ liệu liên quan trong `data/`.
-- Phiên đăng nhập **Browser Pane** đã sẵn sàng: Facebook Page **NHACUALAND** và Threads **`@nhacualand`**.
+1. **Media (6/6 tệp)**: 5 ảnh `.jpg` + 1 video `.mp4` từ file zip chủ gửi.
+2. **Threads (`@nhacualand`) — VERIFIED (1/1 bài)**:
+   - Permalink: `https://www.threads.com/@nhacualand/post/DhC28nNk1P9`
+   - Nội dung: Bản rút gọn 375/500 ký tự (giữ đủ 100% thông số, SĐT `0988096608`) + đủ 6 tệp media.
+3. **Facebook Groups (`NHACUALAND`) — VERIFIED (20/20 nhóm đăng chéo `+ Thêm nhóm`, không đăng trang cá nhân)**:
+   - Đợt 1 (8 nhóm VERIFIED `Đã đăng · 1`): `nhatrogiarenhat`, `995239981437984`, `2188235281492239`, `nhatrometrimydinhcaugiay`, `675346542650077`, `633184388622956`, `507104870413526`, `349643200277845`.
+   - Đợt 2 (9 nhóm VERIFIED `Đã đăng · 1`): `2012766526125244`, `615121772540166`, `3996779813702064`, `thuetrocaugiaygiare`, `timphongtronamtuliemcaugiay`, `chothuechungcuminihanoigiare`, `6603021829726413`, `phongtrometriphudomydinhdinhthonphumycaudien`, `chothuephongtrometriphudomydinh`.
+   - Đợt 3 (3 nhóm VERIFIED `Đã đăng · 1`, áp dụng hook mới bỏ `"Cho thuê"`): `334806518738655`, `3413246765624823`, `phongtrogiatot.hotungmau`.
+   - Ngoài ra: 1 nhóm chờ duyệt (`420797374929082`), 1 nhóm đã đăng ở lượt đầu (`phongtrocaugiaymydinhmetri` — VERIFIED LIVE).
+
 Đang làm: —
-Bước kế tiếp: Chờ chủ giao nhiệm vụ phòng cho thuê ở session mới để thực hiện trọn vẹn 3 bước của `rental-sale-workflow`.
+Bước kế tiếp: Chờ chủ giao nhiệm vụ phòng cho thuê tiếp theo hoặc theo dõi bình luận/tin nhắn qua `community`.
 Đang chờ chủ: —
