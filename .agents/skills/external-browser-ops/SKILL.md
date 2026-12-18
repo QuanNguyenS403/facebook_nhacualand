@@ -25,8 +25,8 @@ description: >-
 - Chuẩn bị bộ bài đăng hoàn chỉnh theo `rental-sale-workflow` & `rental-social-copywriting`: **Caption (SĐT `0988096608`) + đầy đủ toàn bộ ảnh và video chủ cung cấp**.
 - Copy toàn bộ ảnh/video cần upload vào `<Artifact Directory Path>/browser_sandbox/uploads/` trước khi giao cho `browser` subagent.
 - **Facebook Groups (KPI ≥ 20 nhóm/phòng)**:
-  - Tìm và tham gia các hội nhóm liên quan (`cho thuê`, `trọ sinh viên`, `sale phòng giá rẻ`, `trọ giá rẻ`, `chung cư mini`, `studio căn hộ`, `cho thuê phòng trọ`, `cho thuê phòng giá rẻ`...).
-  - Đăng bài (có thể đăng chéo các nhóm liên quan) với **đầy đủ caption + ảnh + video**; **cấm đăng lên trang cá nhân Facebook** và **cấm đăng vào nhóm không liên quan**.
+  - **Chỉ chọn các hội nhóm chung về tìm/cho thuê phòng mà chủ đã tham gia trước đó**; **tuyệt đối KHÔNG đăng vào nhóm có tên ghi rõ khu vực cụ thể** (như Cầu Giấy, Từ Liêm, Mỹ Đình, Mễ Trì...).
+  - Đăng bài bằng tính năng đăng chéo **`+ Thêm nhóm`** với **đầy đủ caption + ảnh + video**; **cấm đăng lên trang cá nhân Facebook** và **cấm đăng vào nhóm không liên quan**.
 - **Threads (KPI = 1 bài/phòng)**:
   - Đăng **đúng 1 lần** lên **trang cá nhân `@nhacualand`** với nội dung caption, ảnh và video **giống hệt Facebook**.
 - Kiểm tra lại trạng thái đăng / `permalink` để ghi nhận `VERIFIED` (hoặc chờ duyệt nhóm).

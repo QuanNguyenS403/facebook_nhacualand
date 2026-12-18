@@ -44,7 +44,7 @@ Thay thế `AGENTS.legacy.md`. Khi tài liệu khác (cẩm nang, `SKILL.md` cũ
 - **Số điện thoại liên hệ xuyên suốt**: Bắt buộc dùng **`0988096608`** (kèm `dép lào Ms.Linh` hoặc theo mẫu chuẩn) cho mọi bài đăng phòng cho thuê.
 - **Media đi kèm**: Bắt buộc đăng **đầy đủ toàn bộ ảnh và video** do chủ cung cấp, không được thiếu.
 - **Ranh giới kênh & KPI mỗi phòng**:
-  - **Facebook**: Chỉ đăng lên **các hội nhóm liên quan** tìm/cho thuê phòng (đủ **20 nhóm/phòng**) bằng tính năng đăng chéo **`+ Thêm nhóm`**; **nghiêm cấm đăng chay từng nhóm 1** và **cấm đăng lên trang cá nhân Facebook**.
+  - **Facebook**: Chỉ đăng lên **các hội nhóm chung đã tham gia trước đó** về tìm/cho thuê phòng (đủ **20 nhóm/phòng**) bằng tính năng đăng chéo **`+ Thêm nhóm`**; **tuyệt đối KHÔNG đăng vào nhóm ghi rõ tên khu vực cụ thể** (như Cầu Giấy, Từ Liêm, Mỹ Đình, Mễ Trì, Đống Đa, Thanh Xuân...), **nghiêm cấm đăng chay từng nhóm 1** và **cấm đăng lên trang cá nhân Facebook**.
   - **Threads**: Đăng **đúng 1 lần trên trang cá nhân (`@nhacualand`)** với nội dung caption, ảnh và video giống hệt Facebook.
   - **Instagram**: Không sử dụng.
 

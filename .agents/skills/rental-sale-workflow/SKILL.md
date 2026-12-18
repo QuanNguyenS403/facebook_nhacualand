@@ -16,10 +16,10 @@ description: >-
 2. Gắn số điện thoại/Zalo cố định xuyên suốt: **`0988096608`**.
 3. Đóng gói **1 bộ bài đăng hoàn chỉnh** gồm: **Caption + toàn bộ ảnh + video chủ cung cấp** (không được thiếu bất kỳ media nào).
 
-## Bước 3: Tìm/Tham gia nhóm & Đăng bài qua Browser Pane
+## Bước 3: Chọn nhóm đã tham gia & Đăng bài qua Browser Pane
 1. **Facebook Groups (KPI = 20 nhóm/phòng)**:
-   - Dùng `browser` subagent tìm và tham gia các hội nhóm liên quan bằng từ khóa: `trọ sinh viên`, `sale phòng giá rẻ`, `trọ giá rẻ`, `chung cư mini`, `studio căn hộ`, `phòng trọ`, `cho thuê phòng trọ`, `cho thuê phòng giá rẻ`...
-   - **Chỉ đăng vào đúng các hội nhóm tìm/cho thuê phòng liên quan**, không đăng bừa hội nhóm linh tinh.
+   - **Chỉ chọn từ các hội nhóm tìm/cho thuê phòng chung mà chủ đã tham gia trước đó** (VD: `Nhà Trọ, Phòng Trọ Giá Rẻ Nhất - Hà Nội`, `CHO THUÊ NHÀ VÀ PHÒNG TRỌ HÀ NỘI`, `Phòng Trọ Hà Nội Giá Rẻ`...); **không tự ý tìm/tham gia nhóm ngoài**.
+   - **Tuyệt đối KHÔNG đăng vào các nhóm có tên ghi rõ khu vực/quận/phường/tuyến đường cụ thể** (như Cầu Giấy, Từ Liêm, Mỹ Đình, Mễ Trì, Hồ Tùng Mậu, Thanh Xuân, Đống Đa...).
    - **BẮT BUỘC sử dụng tính năng đăng chéo qua phần `+ Thêm nhóm`** trong hộp thoại tạo bài viết để đạt đủ 20 nhóm; **nghiêm cấm đăng chay / đăng thủ công từng nhóm 1** (dễ bị Meta quét và hạn chế đăng bài).
    - Bắt buộc đăng đủ **caption + toàn bộ ảnh + video** chủ cung cấp.
    - **CẤM đăng lên trang cá nhân Facebook**, chỉ đăng lên hội nhóm.
